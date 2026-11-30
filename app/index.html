@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17120e">
+<title>Jhalak</title>
+<!--PREVIEW_FONTS-->
+</head>
+<body>
+<div class="app">
+  <!-- FEED -->
+  <div class="view" id="vFeed">
+    <div class="top">
+      <div class="brandrow">
+        <div class="logo"><i></i>jhalak</div>
+        <div class="right">
+          <div class="tabs" id="feedTabs"><b data-t="foryou">For you</b><span data-t="nearby">Nearby</span></div>
+          <button class="iconbtn" id="saverBtn" title="Data saver" aria-pressed="false">2G</button>
+        </div>
+      </div>
+      <div class="chips" id="langs"></div>
+    </div>
+    <div class="feed" id="feed"></div>
+  </div>
+
+  <!-- EDITOR -->
+  <div class="view" id="vEdit" hidden>
+    <div class="ed">
+      <div class="edbar"><button class="ghost" id="edBack">Back</button><b id="edTitle">New reel</b><button class="cta" id="exportBtn">Export</button></div>
+      <div class="stagewrap"><div class="stage" id="stage">
+        <canvas id="stageCv"></canvas>
+        <video id="vid" playsinline muted hidden></video>
+        <div class="cap pop" id="edCap"></div>
+        <div class="wm" id="wm"><i></i>jhalak</div>
+        <div class="ai" id="dubTag" hidden>AI-dubbed</div>
+        <div class="listen" id="listen" hidden><div><div class="bars"><i></i><i style="animation-delay:.15s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.1s"></i><i style="animation-delay:.25s"></i></div><span id="listenTxt">Listening…</span></div></div>
+      </div></div>
+      <div class="tl">
+        <button class="play" id="playBtn" aria-label="Play or pause"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="playIco"></svg></button>
+        <div class="track" id="track"></div>
+        <small id="tc">0.0 / 0s</small>
+      </div>
+      <div class="tools" id="tools"><button data-p="pCap" class="on">Captions</button><button data-p="pSmart">Smart</button><button data-p="pTpl">Scenes</button><button data-p="pAud">Audio</button><button data-p="pUp">Video</button></div>
+      <div class="panel" id="pCap">
+        <h4>Spoken language <span id="detected"></span></h4>
+        <div class="chips" id="capLangs"></div>
+        <h4>Caption style</h4>
+        <div class="chips" id="capStyles"></div>
+        <div class="lines" id="lines"></div>
+        <h4>Bhasha Bridge: extra caption languages for viewers in other states</h4>
+        <div class="chips wrap" id="bridge"></div>
+        <p class="note" id="bridgeNote"></p>
+        <h4>Preview captions in</h4>
+        <div class="chips" id="previewLang"></div>
+      </div>
+      <div class="panel" id="pSmart" hidden>
+        <div class="card"><h3>Hook check <span class="score" id="hookScore"></span></h3><ul class="checks" id="hookChecks"></ul></div>
+        <div class="card"><h3>Smart Cut <button class="mini" id="cutBtn">Remove</button></h3><p class="note" id="cutNote"></p><div class="cutlist" id="cutList"></div></div>
+        <div class="card"><h3>AI dub <span class="pro">PRO</span></h3><p class="note">Your voice, re-spoken in another language. Dubbed reels are labelled "AI-dubbed" for viewers.</p><div class="chips" id="dubLangs" style="margin-top:6px"></div></div>
+        <div class="card"><h3>Best time to post</h3><p class="note" id="peakNote"></p><div class="peak" id="peaks"></div></div>
+        <div class="card"><h3>Safety check</h3><p class="note" id="safety">Checked on export: nudity, violence and copyrighted music detection run before posting.</p></div>
+      </div>
+      <div class="panel" id="pTpl" hidden><div class="tpls" id="tpls"></div><p class="note">Scenes stand in for camera video in this build.</p></div>
+      <div class="panel" id="pAud" hidden><div class="audio" id="audios"></div><p class="note">Trending in your region this week. Sample titles.</p></div>
+      <div class="panel" id="pUp" hidden>
+        <label class="up" for="file"><b>Choose a video from your phone</b><span>Auto captions run on it. Clips stay on your phone until you post.</span></label>
+        <input type="file" id="file" accept="video/*" hidden>
+        <button class="ghost" id="clearVid" hidden>Use a scene instead</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ME -->
+  <div class="view" id="vMe" hidden><div class="me" id="me"></div></div>
+
+  <nav>
+    <button class="on" data-v="feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>Home</button>
+    <button class="plus" data-v="edit" aria-label="Create">+</button>
+    <button data-v="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Me</button>
+  </nav>
+
+  <!-- SHEETS -->
+  <div class="sheet" id="proSheet" hidden><div class="in">
+    <h2>Jhalak Pro</h2>
+    <p>For creators who post every week.</p>
+    <ul class="perks">
+      <li>No watermark, 1080p export</li>
+      <li>Bhasha Bridge in all 24 languages (free: 2 extra)</li>
+      <li>AI dub your voice into other Indian languages</li>
+      <li>Premium scenes: Shaadi, Gully cricket, monthly festival packs</li>
+      <li>Auto captions and Smart Cut stay free for everyone</li>
+    </ul>
+    <div class="plans">
+      <button class="plan on" data-plan="y"><strong id="priceY">₹699/yr</strong><small>Best value</small></button>
+      <button class="plan" data-plan="m"><strong id="priceM">₹99/mo</strong><small>Cancel anytime</small></button>
+    </div>
+    <button class="cta big" id="buy">Try free for 7 days</button>
+    <p class="demo" id="proDemo">Demo: no payment is taken. The store app bills through Google Play or the App Store.</p>
+    <p class="note" style="margin-top:8px">Renews automatically until cancelled at least 24 hours before the period ends. Manage in your store account. <a class="lnk" data-href="terms" href="#">Terms</a> · <a class="lnk" data-href="privacy" href="#">Privacy</a></p>
+    <p class="err" id="proErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Not now</button><button class="link" id="restore">Restore purchases</button></div>
+  </div></div>
+
+  <div class="sheet" id="expSheet" hidden><div class="in">
+    <h2>Export reel</h2>
+    <div id="expChoose">
+      <p id="expSummary"></p>
+      <button class="opt on" data-q="720"><span>720p<small>Free, with Jhalak watermark</small></span></button>
+      <button class="opt" data-q="1080"><span>1080p<span class="pro">PRO</span><small>No watermark</small></span></button>
+      <button class="cta big" id="doExport">Render</button>
+    </div>
+    <div id="expWork" hidden><p>Rendering on your phone…</p><div class="prog"><div id="expBar"></div></div></div>
+    <div id="expDone" hidden>
+      <video class="result" id="expVideo" controls playsinline></video>
+      <button class="cta big" id="postBtn">Post to Jhalak</button>
+      <button class="ghost big" id="shareBtn" style="margin-top:8px">Save or share to WhatsApp, Instagram…</button>
+    </div>
+    <p class="err" id="expErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Close</button></div>
+  </div></div>
+
+  <div class="sheet" id="repSheet" hidden><div class="in">
+    <h2>Report reel</h2>
+    <p>Reports are private. Child safety reports hide the reel immediately.</p>
+    <div class="reasons" id="reasons"></div>
+    <div class="field"><label for="repDetails">Details (optional)</label><textarea id="repDetails" rows="2"></textarea></div>
+    <button class="cta big" id="repSend" disabled>Send report</button>
+    <button class="ghost big" id="blockBtn" style="margin-top:8px">Block this creator</button>
+    <div class="row2"><button class="link" data-close>Cancel</button><button class="link" id="toGrievance">Contact grievance officer</button></div>
+  </div></div>
+
+  <div class="sheet" id="tipSheet" hidden><div class="in">
+    <h2>Tip <span id="tipWho"></span></h2>
+    <p>90% goes to the creator. Paid with any UPI app.</p>
+    <div class="amts" id="amts"></div>
+    <button class="cta big" id="tipSend">Pay with UPI</button>
+    <p class="demo" id="tipDemo">Demo: no money moves. The app opens your UPI app (GPay, PhonePe, Paytm, BHIM).</p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+
+  <div class="sheet" id="loginSheet" hidden><div class="in">
+    <h2>Sign in</h2>
+    <p>With your mobile number. We'll text a 6-digit code.</p>
+    <div class="field"><label for="phone">Mobile number</label><input id="phone" inputmode="tel" placeholder="98765 43210" autocomplete="tel-national"></div>
+    <div class="field" id="otpField" hidden><label for="otp">Code</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+    <button class="cta big" id="loginBtn">Send code</button>
+    <p class="err" id="loginErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+
+  <div class="sheet" id="grvSheet" hidden><div class="in">
+    <h2>Grievance</h2>
+    <p>Reaches our Grievance Officer. We acknowledge within 24 hours and resolve within 15 days.</p>
+    <div class="field"><label for="grvCat">Category</label><select id="grvCat">
+      <option value="content_removal">Remove content about me</option><option value="intimate_imagery">Intimate or private images</option>
+      <option value="impersonation">Someone is impersonating me</option><option value="account">My account</option>
+      <option value="privacy_data">My data and privacy</option><option value="other">Something else</option></select></div>
+    <div class="field"><label for="grvSub">Subject</label><input id="grvSub"></div>
+    <div class="field"><label for="grvEmail">Email for our reply</label><input id="grvEmail" type="email" inputmode="email"></div>
+    <div class="field"><label for="grvBody">Details</label><textarea id="grvBody" rows="3"></textarea></div>
+    <button class="cta big" id="grvSend">Submit</button>
+    <p class="err" id="grvErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+
+  <div class="sheet" id="langSheet" hidden><div class="in">
+    <h2 id="langTitle">Your language</h2>
+    <p id="langHelp">Feed and captions follow this. Change any time.</p>
+    <div class="langgrid" id="langGrid"></div>
+    <button class="cta big" data-close>Done</button>
+  </div></div>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

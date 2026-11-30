@@ -1,0 +1,84 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+process.env.ADMIN_TOKEN = 'test-admin'; process.env.OTP_PROVIDER = 'console'; process.env.CAPTION_PROVIDER = 'mock';
+const { openDb } = await import('../src/db.js');
+const { createApp } = await import('../src/app.js');
+
+let server, base;
+const j = async (path, { method = 'GET', body, token } = {}) => {
+  const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+before(async () => { server = createApp(openDb(':memory:')).listen(0); base = `http://127.0.0.1:${server.address().port}`; });
+after(() => server.close());
+
+test('config lists all 24 languages', async () => {
+  const { body } = await j('/config');
+  assert.equal(body.languages.length, 24);
+});
+
+test('full creator flow: login, profile, captions, post, feed, report, admin', async () => {
+  const phone = '+919876543210';
+  const otp = await j('/auth/otp/request', { method: 'POST', body: { phone } });
+  assert.equal(otp.status, 200);
+  const bad = await j('/auth/otp/verify', { method: 'POST', body: { phone, code: '000000' } });
+  assert.equal(bad.status, 400);
+  const ok = await j('/auth/otp/verify', { method: 'POST', body: { phone, code: otp.body.dev_code } });
+  const token = ok.body.token;
+  assert.ok(token);
+  const young = await j('/me', { method: 'PUT', token, body: { birth_year: new Date().getFullYear() - 10 } });
+  assert.equal(young.status, 400);
+  const prof = await j('/me', { method: 'PUT', token, body: { handle: 'test.creator', city: 'Pune', lang: 'mr', birth_year: 2000 } });
+  assert.equal(prof.body.handle, 'test.creator');
+
+  const fd = new FormData(); fd.append('lang', 'ta');
+  const tr = await (await fetch(base + '/captions/transcribe', { method: 'POST', headers: { authorization: 'Bearer ' + token }, body: fd })).json();
+  assert.equal(tr.lang, 'ta'); assert.equal(tr.segments.length, 3);
+
+  const tl = await j('/captions/translate', { method: 'POST', token, body: { lines: tr.segments.map((s) => s.text), from: 'ta', targets: ['hi', 'bn'] } });
+  assert.equal(tl.body.tracks.hi[0], 'नमस्ते दोस्तों!');
+  const tooMany = await j('/captions/translate', { method: 'POST', token, body: { lines: ['x'], from: 'ta', targets: ['hi', 'bn', 'te'] } });
+  assert.equal(tooMany.status, 402);
+
+  const post = await j('/reels', { method: 'POST', token, body: { lang: 'ta', scene: 'chai', duration: 15, captions: { ta: ['a'], hi: ['b'] } } });
+  assert.equal(post.status, 201);
+  const feed = await j('/feed?langs=hi&city=Pune');
+  assert.equal(feed.body.items[0].id, post.body.id);
+  assert.deepEqual(feed.body.items[0].caption_langs.sort(), ['hi', 'ta']);
+
+  const like = await j(`/reels/${post.body.id}/like`, { method: 'POST', token });
+  assert.equal(like.body.liked, true);
+  const rep = await j(`/reels/${post.body.id}/report`, { method: 'POST', body: { reason: 'spam' } });
+  assert.equal(rep.status, 201);
+
+  assert.equal((await j('/admin/stats')).status, 401);
+  const stats = await j('/admin/stats', { token: 'test-admin' });
+  assert.equal(stats.body.open_reports, 1);
+  const reports = await j('/admin/reports', { token: 'test-admin' });
+  await j(`/admin/reports/${reports.body[0].id}`, { method: 'POST', token: 'test-admin', body: { action: 'remove' } });
+  assert.equal((await j('/feed')).body.items.length, 0);
+
+  const g = await j('/grievances', { method: 'POST', body: { category: 'impersonation', subject: 'Fake account', email: 'a@b.co' } });
+  assert.match(g.body.ticket, /^JH-/);
+  const gl = await j('/admin/grievances', { token: 'test-admin' });
+  assert.equal(gl.body[0].overdue, false);
+  const lang = await j('/admin/languages/sat', { method: 'PUT', token: 'test-admin', body: { enabled: false } });
+  assert.equal(lang.status, 200);
+  assert.equal((await j('/config')).body.languages.length, 23);
+  const set = await j('/admin/settings', { method: 'PUT', token: 'test-admin', body: { price_monthly_inr: 129 } });
+  assert.equal(set.body.price_monthly_inr, 129);
+  assert.equal((await j('/admin/settings', { method: 'PUT', token: 'test-admin', body: { price_monthly_inr: 'free' } })).status, 400);
+  // blocking hides that creator's reels from the blocker's feed
+  const phone2 = '+919812345678';
+  const o2 = await j('/auth/otp/request', { method: 'POST', body: { phone: phone2 } });
+  const t2 = (await j('/auth/otp/verify', { method: 'POST', body: { phone: phone2, code: o2.body.dev_code } })).body.token;
+  await j('/me', { method: 'PUT', token: t2, body: { handle: 'other.creator', birth_year: 1995 } });
+  const p2 = await j('/reels', { method: 'POST', token: t2, body: { lang: 'hi', duration: 10 } });
+  assert.ok((await j('/feed', { token })).body.items.some((r) => r.id === p2.body.id));
+  const otherId = (await j('/feed', { token })).body.items.find((r) => r.id === p2.body.id).user_id;
+  await j(`/users/${otherId}/block`, { method: 'POST', token });
+  assert.ok(!(await j('/feed', { token })).body.items.some((r) => r.id === p2.body.id));
+  assert.equal((await j('/me/blocks', { token })).body[0].handle, 'other.creator');
+  const del = await j('/me', { method: 'DELETE', token });
+  assert.equal(del.body.deleted, true);
+});

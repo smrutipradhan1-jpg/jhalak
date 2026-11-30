@@ -1,0 +1,68 @@
+name: iOS build
+# Apple only builds iPhone apps on macOS, so this runs on GitHub's Mac runners.
+# Without signing secrets: builds for the iOS Simulator (proves the project compiles).
+# With signing secrets: produces a signed .ipa ready for TestFlight / App Store upload.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      HAS_SIGNING: ${{ secrets.IOS_CERT_P12_BASE64 != '' }}
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: Install and build web app
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+          VITE_RC_IOS_KEY: ${{ vars.RC_IOS_KEY }}
+          VITE_TERMS_URL: ${{ vars.TERMS_URL }}
+          VITE_PRIVACY_URL: ${{ vars.PRIVACY_URL }}
+        run: npm ci && npm run build && npx cap sync ios
+      - name: Simulator build (no signing)
+        if: env.HAS_SIGNING != 'true'
+        working-directory: app/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Import signing certificate and profile
+        if: env.HAS_SIGNING == 'true'
+        env:
+          CERT_B64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          KC=$RUNNER_TEMP/build.keychain; KCPW=$(openssl rand -hex 12)
+          security create-keychain -p "$KCPW" $KC && security set-keychain-settings -lut 21600 $KC && security unlock-keychain -p "$KCPW" $KC
+          echo "$CERT_B64" | base64 -d > $RUNNER_TEMP/cert.p12
+          security import $RUNNER_TEMP/cert.p12 -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k $KC
+          security list-keychain -d user -s $KC
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_B64" | base64 -d > ~/Library/MobileDevice/Provisioning\ Profiles/jhalak.mobileprovision
+      - name: Archive and export .ipa
+        if: env.HAS_SIGNING == 'true'
+        env:
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          PROFILE_NAME: ${{ secrets.IOS_PROFILE_NAME }}
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -archivePath $RUNNER_TEMP/Jhalak.xcarchive \
+            -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=$TEAM_ID CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" CODE_SIGN_IDENTITY="Apple Distribution" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} archive
+          cat > $RUNNER_TEMP/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict><key>in.jhalak.app</key><string>$PROFILE_NAME</string></dict>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/Jhalak.xcarchive -exportOptionsPlist $RUNNER_TEMP/export.plist -exportPath $RUNNER_TEMP/out
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_SIGNING == 'true'
+        with: { name: jhalak-ios, path: '${{ runner.temp }}/out/*.ipa', if-no-files-found: ignore }

@@ -1,0 +1,7 @@
+{
+  "appId": "in.jhalak.app",
+  "appName": "Jhalak",
+  "webDir": "dist",
+  "backgroundColor": "#17120e",
+  "android": { "allowMixedContent": false }
+}

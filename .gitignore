@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-preview/
+.env
+server/data/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+app/android/app/build/
+app/android/.gradle/
+app/ios/App/Pods/

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-preview/
+.env
+android/app/build/
+android/.gradle/
+ios/App/Pods/
+*.keystore
+*.jks

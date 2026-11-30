@@ -1,0 +1,52 @@
+name: Android build
+# Produces: a debug APK on every run (install on any phone for testing), and a signed
+# release APK + AAB (for Google Play) when the signing secrets are set.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Install and build web app
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+          VITE_RC_ANDROID_KEY: ${{ vars.RC_ANDROID_KEY }}
+          VITE_TERMS_URL: ${{ vars.TERMS_URL }}
+          VITE_PRIVACY_URL: ${{ vars.PRIVACY_URL }}
+        run: npm ci && npm run build && npx cap sync android
+      - name: Debug APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: jhalak-debug-apk, path: app/android/app/build/outputs/apk/debug/*.apk }
+      - name: Signed release (APK + AAB)
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        working-directory: app/android
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.jks
+          export ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks
+          ./gradlew assembleRelease bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEYSTORE == 'true'
+        with:
+          name: jhalak-release
+          path: |
+            app/android/app/build/outputs/apk/release/*.apk
+            app/android/app/build/outputs/bundle/release/*.aab
