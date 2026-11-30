@@ -37,6 +37,8 @@ export function openDb(file) {
   CREATE TABLE IF NOT EXISTS lang_settings (code TEXT PRIMARY KEY, enabled INTEGER DEFAULT 1, provider TEXT DEFAULT 'auto', reviewed INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor TEXT, action TEXT, target TEXT, at INTEGER NOT NULL);
   `);
+  // Migrations for databases created by earlier versions.
+  for (const sql of ["ALTER TABLE reels ADD COLUMN media_variants TEXT DEFAULT '{}'"]) { try { db.exec(sql); } catch {} }
   return db;
 }
 

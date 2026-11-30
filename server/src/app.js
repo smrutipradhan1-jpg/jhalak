@@ -19,6 +19,14 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
+// Renditions made by the transcoding pipeline, e.g. {"240": key, "720": key, "1080": key}, plus the original upload.
+function renditions(r) {
+  const out = {};
+  for (const [res, key] of Object.entries(JSON.parse(r.media_variants || '{}'))) { const u = mediaUrl(key); if (u) out[res] = u; }
+  const orig = mediaUrl(r.media_key); if (orig) out.orig = orig;
+  return Object.keys(out).length ? out : null;
+}
+
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
@@ -39,6 +47,12 @@ export function createApp(db) {
 
   /* ---------- public ---------- */
   app.get('/health', (_req, res) => res.json({ ok: true }));
+  // Speed test for network-aware quality: returns N KB of incompressible bytes, never cached.
+  const NOISE = crypto.randomBytes(2048 * 1024);
+  app.get('/speedtest', (req, res) => {
+    const kb = Math.max(1, Math.min(2048, +req.query.kb || 256));
+    res.set({ 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }).send(NOISE.subarray(0, kb * 1024));
+  });
   app.get('/config', (_req, res) => {
     const s = getSettings(db);
     const off = new Set(db.prepare('SELECT code FROM lang_settings WHERE enabled = 0').all().map((r) => r.code));
@@ -122,7 +136,7 @@ export function createApp(db) {
     res.json({
       items: scored.map(({ r, caps }) => ({
         id: r.id, user_id: r.user_id, handle: r.handle, verified: !!r.verified, lang: r.lang, city: r.city, scene: r.scene,
-        description: r.description, audio: r.audio, likes: r.likes, video_url: mediaUrl(r.media_key),
+        description: r.description, audio: r.audio, likes: r.likes, video_url: mediaUrl(r.media_key), videos: renditions(r),
         captions: caps, caption_langs: Object.keys(caps), duration: r.duration,
         liked: req.userId ? !!db.prepare('SELECT 1 FROM likes WHERE user_id = ? AND reel_id = ?').get(req.userId, r.id) : false,
       })),
@@ -328,6 +342,13 @@ export function createApp(db) {
     }
     audit(req.admin, 'settings_update', Object.keys(req.body || {}).join(','));
     res.json(getSettings(db));
+  });
+  // Called by your transcoding job when 240p/480p/720p/1080p versions of a reel are ready.
+  admin.put('/reels/:id/renditions', (req, res) => {
+    const v = req.body || {};
+    if (!Object.keys(v).every((k) => ['240', '360', '480', '720', '1080', '1440', '2160'].includes(k))) throw bad('Keys must be heights like 240, 720, 1080');
+    db.prepare('UPDATE reels SET media_variants = ? WHERE id = ?').run(JSON.stringify(v), +req.params.id);
+    res.json({ ok: true });
   });
   admin.get('/audit', (_req, res) => res.json(db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 200').all()));
   app.use('/admin', admin);

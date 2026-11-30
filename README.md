@@ -20,7 +20,7 @@ An India-first short-video app. Creators caption, edit and post reels in all **2
 3. **Smart Cut**: finds long pauses and filler words ("umm", "matlab", "basically"…) from the transcript and removes them in one tap.
 4. **Hook Check**: scores the first seconds (speech starts fast, caption on screen, short opening line, length, reach) and says exactly what to fix.
 5. **AI dub (Pro)**: re-voices a reel in another language, always labelled "AI-dubbed" for viewers.
-6. **Data saver** for 2G/3G and lower-cost phones.
+6. **5G-ready, network-aware quality:** the app measures real speed and switches between **High · 5G** (1080p, preloads 3 reels, 1080p 60 fps export), **Standard · 4G** (720p, preloads 1) and **Data saver · 2G** (240p, no preloading). It switches automatically when the connection changes, and users can pick a level themselves. Phones don't reliably tell apps they're on 5G (Android needs phone permission, iOS never says), so the app measures speed instead.
 7. **UPI tips**, with 90% going to the creator.
 8. **Nearby feed** ranked by your city.
 9. **Built-in safety and Indian compliance**: report reasons that match the IT Rules, child-safety auto-hide, a grievance form with legal deadlines tracked in the console, account deletion (DPDP Act), and an audit log.

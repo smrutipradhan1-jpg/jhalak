@@ -16,7 +16,7 @@
         <div class="logo"><i></i>jhalak</div>
         <div class="right">
           <div class="tabs" id="feedTabs"><b data-t="foryou">For you</b><span data-t="nearby">Nearby</span></div>
-          <button class="iconbtn" id="saverBtn" title="Data saver" aria-pressed="false">2G</button>
+          <button class="iconbtn" id="saverBtn" title="Video quality">4G</button>
         </div>
       </div>
       <div class="chips" id="langs"></div>
@@ -108,6 +108,7 @@
       <p id="expSummary"></p>
       <button class="opt on" data-q="720"><span>720p<small>Free, with Jhalak watermark</small></span></button>
       <button class="opt" data-q="1080"><span>1080p<span class="pro">PRO</span><small>No watermark</small></span></button>
+      <button class="opt" data-q="1080-60" id="opt60" hidden><span>1080p · 60 fps<span class="pro">PRO</span><small>Smoothest. Recommended on 5G or Wi-Fi.</small></span></button>
       <button class="cta big" id="doExport">Render</button>
     </div>
     <div id="expWork" hidden><p>Rendering on your phone…</p><div class="prog"><div id="expBar"></div></div></div>
@@ -171,6 +172,12 @@
     <button class="cta big" data-close>Done</button>
   </div></div>
 
+  <div class="sheet" id="netSheet" hidden><div class="in">
+    <h2>Video quality</h2>
+    <p id="netNow"></p>
+    <div id="netOpts"></div>
+    <div class="row2"><button class="link" data-close>Done</button><button class="link" id="netTest">Test my speed</button></div>
+  </div></div>
   <div class="toast" id="toast" hidden></div>
 </div>
 <script type="module" src="./src/main.js"></script>

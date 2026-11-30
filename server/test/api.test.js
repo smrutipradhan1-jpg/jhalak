@@ -12,6 +12,12 @@ const j = async (path, { method = 'GET', body, token } = {}) => {
 before(async () => { server = createApp(openDb(':memory:')).listen(0); base = `http://127.0.0.1:${server.address().port}`; });
 after(() => server.close());
 
+test('speedtest returns the requested size uncached', async () => {
+  const r = await fetch(base + '/speedtest?kb=100');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal((await r.arrayBuffer()).byteLength, 100 * 1024);
+});
+
 test('config lists all 24 languages', async () => {
   const { body } = await j('/config');
   assert.equal(body.languages.length, 24);
@@ -79,6 +85,8 @@ test('full creator flow: login, profile, captions, post, feed, report, admin', a
   await j(`/users/${otherId}/block`, { method: 'POST', token });
   assert.ok(!(await j('/feed', { token })).body.items.some((r) => r.id === p2.body.id));
   assert.equal((await j('/me/blocks', { token })).body[0].handle, 'other.creator');
+  const rr = await j(`/admin/reels/${p2.body.id}/renditions`, { method: 'PUT', token: 'test-admin', body: { 240: 'r/a-240.mp4', 1080: 'r/a-1080.mp4' } });
+  assert.equal(rr.status, 200);
   const del = await j('/me', { method: 'DELETE', token });
   assert.equal(del.body.deleted, true);
 });

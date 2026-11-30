@@ -77,11 +77,11 @@ export function captionAt(segments, t) {
   return { text: seg.text, hl: hl >= 0 ? hl : t > seg.end ? -1 : 0 };
 }
 
-export async function renderReel({ video, scene, duration, cuts, segments, style, lang, watermark, quality, onProgress }) {
+export async function renderReel({ video, scene, duration, cuts, segments, style, lang, watermark, quality, fps = 30, onProgress }) {
   const W = quality === 1080 ? 1080 : 720, H = Math.round((W * 16) / 9);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  const stream = cv.captureStream(30);
+  const stream = cv.captureStream(fps);
   let audioCtx;
   if (video) {
     try {
@@ -92,7 +92,7 @@ export async function renderReel({ video, scene, duration, cuts, segments, style
     } catch (e) { console.warn('audio capture unavailable', e); }
   }
   const mime = pickMime();
-  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: quality === 1080 ? 8e6 : 4e6 });
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: quality === 1080 ? (fps === 60 ? 12e6 : 8e6) : 4e6 });
   const chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const done = new Promise((r) => (rec.onstop = r));

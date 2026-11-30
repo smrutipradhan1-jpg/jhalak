@@ -27,6 +27,6 @@
 |---|---|
 | About 50k daily users | Move SQLite to Postgres. Run 2+ API instances behind a load balancer. Use Redis for OTP and rate limits. |
 | Clips over 30 s | Use Sarvam's Batch API through a job queue (BullMQ or a cloud queue) |
-| Video quality and data saver | Transcode uploads to HLS (240p/480p/720p) with a media pipeline (e.g. AWS MediaConvert, Mux, Cloudflare Stream) |
+| 5G / 4G / data-saver playback (app already picks a rendition from `videos` in `/feed`) | Transcode each upload to 240p/480p/720p/1080p (or HLS) and call `PUT /admin/reels/:id/renditions` with the keys. A media pipeline does this, e.g. AWS MediaConvert, Mux or Cloudflare Stream. |
 | Feed quality | Log watch time per reel and train a ranking model. The current scoring in `/feed` is the baseline. |
 | Safety at scale | Scan every upload for nudity, violence and CSAM hashes before it goes live, and set up a human review queue for edge cases |

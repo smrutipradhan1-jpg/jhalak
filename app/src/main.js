@@ -1,9 +1,10 @@
 import './styles.css';
 import { SCENES } from './scenes.js';
-import { api, demo } from './api.js';
+import { api, demo, apiBase } from './api.js';
 import { billing } from './billing.js';
 import { canExport, renderReel, saveAndShare, captionAt } from './exporter.js';
 import { LANGUAGES, byCode, fontFor } from '../../shared/languages.js';
+import { initNetwork, onNetworkChange, resolveTier, pickVideo, networkState, TIERS } from './network.js';
 import { sampleTranscript, smartCuts, cutLength, toSource, hookCheck, PEAK_HOURS } from '../../shared/smart.js';
 
 if (import.meta.env.MODE !== 'artifact') import('./fonts.js');
@@ -15,9 +16,9 @@ const LINKS = { terms: import.meta.env.VITE_TERMS_URL || 'https://example.com/te
 document.querySelectorAll('.lnk').forEach((a) => (a.href = LINKS[a.dataset.href]));
 
 /* ---------------- state ---------------- */
-const S = { lang: 'hi', also: ['en'], city: 'Pune', saver: true, bridge: true, filter: 'mine', tab: 'foryou', user: null, prices: { m: 99, y: 699, trial: 7 }, freeExtra: 2 };
+const S = { lang: 'hi', also: ['en'], city: 'Pune', quality: 'auto', bridge: true, filter: 'mine', tab: 'foryou', user: null, prices: { m: 99, y: 699, trial: 7 }, freeExtra: 2 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('jhalak-prefs')) || {}); } catch {}
-const savePrefs = () => { try { localStorage.setItem('jhalak-prefs', JSON.stringify({ lang: S.lang, also: S.also, city: S.city, saver: S.saver, bridge: S.bridge })); } catch {} };
+const savePrefs = () => { try { localStorage.setItem('jhalak-prefs', JSON.stringify({ lang: S.lang, also: S.also, city: S.city, quality: S.quality, bridge: S.bridge })); } catch {} };
 const mine = () => [S.lang, ...S.also];
 const isPro = () => billing.isPro();
 const native = (code) => byCode(code)?.native || code;
@@ -53,8 +54,25 @@ function renderLangChips() {
 }
 $('langs').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; S.filter = b.dataset.l; renderLangChips(); loadFeed(); };
 $('feedTabs').onclick = (e) => { const t = e.target.closest('[data-t]'); if (!t) return; S.tab = t.dataset.t; $('feedTabs').innerHTML = `<${S.tab === 'foryou' ? 'b' : 'span'} data-t="foryou">For you</${S.tab === 'foryou' ? 'b' : 'span'}><${S.tab === 'nearby' ? 'b' : 'span'} data-t="nearby">Nearby</${S.tab === 'nearby' ? 'b' : 'span'}>`; loadFeed(); };
-$('saverBtn').onclick = () => { S.saver = !S.saver; savePrefs(); paintSaver(); toast(S.saver ? 'Data saver on: lighter video, no preloading' : 'Data saver off: full quality'); };
-const paintSaver = () => { $('saverBtn').classList.toggle('on', S.saver); $('saverBtn').setAttribute('aria-pressed', S.saver); };
+/* network-aware quality (5G / 4G / data saver) */
+const tier = () => resolveTier(S.quality).tier;
+$('saverBtn').onclick = () => openNet();
+function paintSaver() {
+  const { tier: t, why } = resolveTier(S.quality);
+  $('saverBtn').textContent = t.badge; $('saverBtn').title = `${t.name} quality · ${why}`;
+  $('saverBtn').classList.toggle('on', t.id === 'high');
+  if (!$('netSheet').hidden) renderNet();
+}
+function renderNet() {
+  const auto = resolveTier('auto'), n = networkState();
+  $('netNow').textContent = `Auto would pick ${auto.tier.name} (${auto.tier.badge}): ${auto.why}.` + (n.type !== 'unknown' ? ` Connection: ${n.type}.` : '');
+  $('netOpts').innerHTML = [['auto', 'Auto (recommended)', 'Measures your speed and switches between 5G, 4G and data saver'], ...Object.values(TIERS).reverse().map((t) => [t.id, `${t.name} · ${t.badge}`, t.note])]
+    .map(([id, l, d]) => `<button class="opt${S.quality === id ? ' on' : ''}" data-q="${id}"><span>${esc(l)}<small>${esc(d)}</small></span></button>`).join('');
+}
+function openNet() { renderNet(); open('netSheet'); }
+$('netOpts').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; S.quality = b.dataset.q; savePrefs(); paintSaver(); renderNet(); renderFeed(); if (!$('vMe').hidden) renderMe(); toast(`Video quality: ${tier().name}`); };
+$('netTest').onclick = async () => { $('netTest').disabled = true; $('netTest').textContent = 'Testing…'; const { measure } = await import('./network.js'); const m = await measure(apiBase); $('netTest').disabled = false; $('netTest').textContent = 'Test my speed'; toast(m == null ? (demo ? 'Speed test needs the server (demo mode)' : 'Speed test failed') : `${m} Mbps`); paintSaver(); };
+onNetworkChange(() => { const before = $('saverBtn').textContent; paintSaver(); if ($('saverBtn').textContent !== before) loadAhead(); });
 
 async function loadFeed() {
   const langs = S.filter === 'mine' ? mine() : S.filter === 'all' ? [] : [S.filter];
@@ -85,7 +103,7 @@ function feedLines(r) {
 function renderFeed() {
   if (!reels.length) { $('feed').innerHTML = `<section class="reel" style="display:grid;place-items:center;text-align:center;padding:24px"><div><p style="font-size:20px;font-weight:700">No reels here yet</p><p class="note">Try All languages, or be the first to post in this one.</p></div></section>`; cards = []; return; }
   $('feed').innerHTML = reels.map((r, i) => `<section class="reel" data-i="${i}">
-    ${r.video_url ? `<video src="${esc(r.video_url)}" playsinline muted loop preload="${S.saver ? 'none' : 'auto'}"></video>` : '<canvas></canvas>'}
+    ${r.video_url || r.videos ? `<video playsinline muted loop preload="none"></video>` : '<canvas></canvas>'}
     <button class="tr" hidden></button>
     ${r.ai_dubbed ? '<div class="ai">AI-dubbed</div>' : ''}
     <div class="cap pop"></div>
@@ -112,10 +130,22 @@ function paintTr(o) {
 const io = new IntersectionObserver((es) => es.forEach((e) => {
   const o = cards.find((x) => x.el === e.target); if (!o) return;
   o.vis = e.isIntersecting;
+  if (o.vis) { current_i = cards.indexOf(o); loadAhead(); }
   if (o.vid) o.vis ? o.vid.play().catch(() => {}) : o.vid.pause();
   if (o.vis && !o.seen) { o.seen = true; api.view(o.r.id); }
 }), { root: $('feed'), threshold: 0.6 });
 
+let current_i = 0;
+// Attach video sources for the visible reel plus the tier's preload depth (0 / 1 / 3 ahead).
+function loadAhead() {
+  const t = tier();
+  cards.forEach((o, i) => {
+    if (!o.vid) return;
+    const want = i >= current_i && i <= current_i + t.preload;
+    const src = pickVideo(o.r.videos || { orig: o.r.video_url }, t.res);
+    if (want && src && o.vid.dataset.src !== src) { o.vid.dataset.src = src; o.vid.src = src; o.vid.preload = i === current_i ? 'auto' : 'metadata'; }
+  });
+}
 const ICON = {
   heart: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-8-5.3-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 10c0 5.7-8 11-8 11z"/></svg>',
   tip: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M6 4h12M6 9h12M14 4c3 0 3 10-4 10l7 7"/><path d="M6 14h4"/></svg>',
@@ -326,22 +356,24 @@ async function audioToWav(file, maxSec) {
 }
 
 /* ---------------- export + post ---------------- */
-let quality = 720;
+let quality = 720, fps = 30;
 $('exportBtn').onclick = () => {
   $('expChoose').hidden = false; $('expWork').hidden = true; $('expDone').hidden = true; showErr('expErr');
+  $('opt60').hidden = tier().id !== 'high';
   $('expSummary').textContent = `${editedLen().toFixed(1)}s · captions in ${[E.lang, ...E.bridge].map(native).join(', ')}${E.dub ? ' · AI-dubbed' : ''}`;
   open('expSheet');
 };
 $('expSheet').addEventListener('click', (e) => {
   const b = e.target.closest('.opt'); if (!b) return;
   if (b.dataset.q === '1080' && !isPro()) { close('expSheet'); open('proSheet'); return; }
-  quality = +b.dataset.q; $('expSheet').querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b));
+  if ((b.dataset.q === '1080' || b.dataset.q === '1080-60') && !isPro()) { close('expSheet'); open('proSheet'); return; }
+  quality = parseInt(b.dataset.q, 10); fps = b.dataset.q.endsWith('-60') ? 60 : 30; $('expSheet').querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b));
 });
 $('doExport').onclick = async () => {
   if (!canExport()) { showErr('expErr', new Error('This device cannot record video. Update Android System WebView or iOS.')); return; }
   $('expChoose').hidden = true; $('expWork').hidden = false; E.playing = false;
   try {
-    E.blob = await renderReel({ video: E.video ? vid : null, scene: E.scene, duration: srcDuration(), cuts: applied(), segments: previewSegments(), style: E.style, lang: previewLang(), watermark: !isPro() || quality === 720, quality, onProgress: (p) => ($('expBar').style.width = (p * 100).toFixed(0) + '%') });
+    E.blob = await renderReel({ video: E.video ? vid : null, scene: E.scene, duration: srcDuration(), cuts: applied(), segments: previewSegments(), style: E.style, lang: previewLang(), watermark: !isPro() || quality === 720, quality, fps, onProgress: (p) => ($('expBar').style.width = (p * 100).toFixed(0) + '%') });
     $('expVideo').src = URL.createObjectURL(E.blob); $('expWork').hidden = true; $('expDone').hidden = false;
   } catch (err) { $('expWork').hidden = true; $('expChoose').hidden = false; showErr('expErr', err); }
   E.playing = true;
@@ -377,7 +409,7 @@ function renderMe() {
     <button class="rowbtn" id="meAlso"><span>I also understand<small>No translation needed for these</small></span><span class="val">${esc(S.also.map(native).join(', ') || 'None')}</span></button>
     <div class="field"><label for="meCity">My city, for the Nearby feed</label><input id="meCity" value="${esc(S.city)}"></div>
     <button class="rowbtn${S.bridge ? ' on' : ''}" id="meBridge"><span>Bhasha Bridge<small>Show reels from other states with captions in my language</small></span><span class="switch"></span></button>
-    <button class="rowbtn${S.saver ? ' on' : ''}" id="meSaver"><span>Data saver<small>Lighter video, no preloading on mobile data</small></span><span class="switch"></span></button>
+    <button class="rowbtn" id="meQuality"><span>Video quality<small>${esc(resolveTier(S.quality).why)}</small></span><span class="val">${S.quality === 'auto' ? 'Auto · ' : ''}${tier().name} ${tier().badge}</span></button>
     <button class="rowbtn" id="meGrv"><span>Grievance Officer<small>Complaints about content or your account. Reply within 24 hours.</small></span><span class="val">Open</span></button>
     <a class="rowbtn" href="${LINKS.terms}"><span>Terms of use</span><span class="val">›</span></a>
     <a class="rowbtn" href="${LINKS.privacy}"><span>Privacy policy</span><span class="val">›</span></a>
@@ -390,7 +422,7 @@ $('me').addEventListener('click', async (e) => {
   if (id === 'mePro') { paintPrices(); open('proSheet'); }
   if (id === 'meLang' || id === 'meAlso') { langMode = id === 'meLang' ? 'main' : 'also'; renderLangGrid(); open('langSheet'); }
   if (id === 'meBridge') { S.bridge = !S.bridge; savePrefs(); renderMe(); renderFeed(); }
-  if (id === 'meSaver') { S.saver = !S.saver; savePrefs(); paintSaver(); renderMe(); }
+  if (id === 'meQuality') openNet();
   if (id === 'meGrv') open('grvSheet');
   if (id === 'meOut') { api.signOut(); S.user = null; renderMe(); }
   if (id === 'meDel') { if (!confirmDelete) { confirmDelete = true; renderMe(); return; } try { await api.deleteMe(); S.user = null; confirmDelete = false; toast('Account deleted'); renderMe(); } catch (err) { toast(err.message); } }
@@ -437,7 +469,7 @@ function go(v) {
 }
 document.querySelector('nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 
-function fit(cv) { const r = cv.getBoundingClientRect(), d = S.saver ? 1 : Math.min(2, devicePixelRatio || 1), w = Math.round(r.width * d), h = Math.round(r.height * d); if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; } return d; }
+function fit(cv) { const r = cv.getBoundingClientRect(), d = Math.min(tier().dpr, devicePixelRatio || 1), w = Math.round(r.width * d), h = Math.round(r.height * d); if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; } return d; }
 function capSpans(text, hl) { return text.split(' ').map((w, i) => `<span class="${i === hl ? 'hl' : ''}">${esc(w)}</span>`).join(' '); }
 let last = performance.now(), T = 0;
 function frame(now) {
@@ -474,6 +506,7 @@ function frame(now) {
     if (cfg) { S.prices = { m: cfg.prices.monthly_inr, y: cfg.prices.yearly_inr, trial: cfg.prices.trial_days }; S.freeExtra = cfg.limits.free_extra_caption_tracks; }
     if (!demo && api.signedIn()) { S.user = await api.me(); billing.init(S.user.id).catch(console.warn); }
   } catch (e) { console.warn(e); }
+  initNetwork(apiBase).catch(console.warn);
   paintPrices(); renderEditor(); await loadFeed();
   requestAnimationFrame(frame);
 })();

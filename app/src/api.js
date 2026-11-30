@@ -4,6 +4,7 @@ import { byCode, LANGUAGES } from '../../shared/languages.js';
 
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 export const demo = !BASE;
+export const apiBase = BASE;
 let token = null;
 try { token = localStorage.getItem('jhalak-token'); } catch {}
 
