@@ -1,6 +1,6 @@
-# Creator Stories (Jhalak 1.1)
+# Creator Stories (Jhalak 1.1, likes and comments in 1.2)
 
-A long-form writing feed alongside the short-video feed: topic labels, reading time, five cover themes, a reading view, saving and following.
+A long-form writing feed alongside the short-video feed: topic labels, reading time, five cover themes, a reading view, saving, following, **likes, comments, Pro-only stories, tips and boosts**.
 
 ## Try it
 1. Open **Stories** at the top of the home screen.
@@ -22,7 +22,10 @@ A long-form writing feed alongside the short-video feed: topic labels, reading t
 | GET | `/stories?limit&offset&author&following=1&saved=1` | Live stories, excluding banned and blocked writers. Each item has `saved` and `following` for the signed-in user. |
 | POST | `/stories` | `{title, topic, theme, body}`. Topics: Travel, Food, Culture, Farming, Technology, Personal, How-to. Themes: sunrise, lagoon, paper, orchid, night. |
 | DELETE | `/stories/:id` | Author deletes their own story |
-| POST/DELETE | `/stories/:id/save`, `/users/:id/follow` | |
+| POST/DELETE | `/stories/:id/save`, `/users/:id/follow`, `/stories/:id/like` | |
+| GET/POST | `/stories/:id/comments` | 1–500 characters, max 5 per minute per person |
+| DELETE | `/comments/:id` | The commenter or the story's author |
+| POST | `/comments/:id/report` | Goes to the console's Stories page |
 | POST | `/stories/:id/report` | Same reasons as reels |
 | GET | `/admin/stories?filter=all` | Owner: reported stories (default) or all recent ones |
 | POST | `/admin/stories/:id` | Owner: `{action: keep \| remove \| remove_and_ban}`. Logged in the audit log. |
@@ -36,4 +39,4 @@ Deleting an account also deletes that user's stories.
 Every push to `main` runs **Actions → Test builds**, which publishes `Jhalak-debug.apk` and an unsigned `Jhalak-unsigned.ipa` to the `test-build` release. See `docs/BUILD_APPS.md` for signed store builds.
 
 ## Not yet included
-Likes on stories (the count is display-only), comments, images inside stories, and editing a published story.
+Images inside stories, replies to comments, and editing a published story.

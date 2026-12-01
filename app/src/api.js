@@ -60,8 +60,17 @@ export const api = {
   saveStory: (id, on) => (demo ? Promise.resolve({}) : req(`/stories/${id}/save`, { method: on ? 'POST' : 'DELETE' })),
   follow: (userId, on) => (demo || !userId ? Promise.resolve({}) : req(`/users/${userId}/follow`, { method: on ? 'POST' : 'DELETE' })),
   reportStory: (id, reason, details) => (demo || typeof id !== 'number' ? Promise.resolve({ id: 'demo' }) : req(`/stories/${id}/report`, { method: 'POST', body: { reason, details } })),
+  likeStory: (id, on) => (demo || typeof id !== 'number' ? Promise.resolve(null) : req(`/stories/${id}/like`, { method: on ? 'POST' : 'DELETE' })),
+  comments: (id) => (demo || typeof id !== 'number' ? Promise.resolve(null) : req(`/stories/${id}/comments`)),
+  addComment: (id, body) => req(`/stories/${id}/comments`, { method: 'POST', body: { body } }),
+  deleteComment: (id) => req(`/comments/${id}`, { method: 'DELETE' }),
+  reportComment: (id, reason) => (demo || typeof id !== 'number' ? Promise.resolve({}) : req(`/comments/${id}/report`, { method: 'POST', body: { reason } })),
+  sponsored: (q) => (demo ? Promise.resolve(null) : req('/sponsored?' + new URLSearchParams(q)).then((r) => r.item).catch(() => null)),
+  sponsoredEvent: (id, type) => { if (!demo && typeof id === 'number') req(`/sponsored/${id}/event`, { method: 'POST', body: { type } }).catch(() => {}); },
+  boost: (b) => (demo ? Promise.resolve({ ends_at: Date.now() + (b.product === 'boost_7d' ? 7 : 1) * 864e5 }) : req('/boosts', { method: 'POST', body: b })),
+  adEvent: (type) => { if (!demo) req('/ads/event', { method: 'POST', body: { type } }).catch(() => {}); },
   block: (userId) => (demo ? Promise.resolve({ blocked: true }) : req(`/users/${userId}/block`, { method: 'POST' })),
   grievance: (b) => (demo ? Promise.resolve({ ticket: 'JH-DEMO-' + Date.now().toString(36).toUpperCase() }) : req('/grievances', { method: 'POST', body: b })),
-  tip: (to_user, amount_inr) => (demo ? Promise.resolve({ status: 'demo' }) : req('/tips', { method: 'POST', body: { to_user, amount_inr } })),
+  tip: (to_user, amount_inr, extra = {}) => (demo ? Promise.resolve({ status: 'demo' }) : req('/tips', { method: 'POST', body: { to_user, amount_inr, ...extra } })),
 };
 export { LANGUAGES };

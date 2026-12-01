@@ -2,6 +2,7 @@ import './styles.css';
 import { SCENES } from './scenes.js';
 import { api, demo, apiBase } from './api.js';
 import { billing } from './billing.js';
+import { ads } from './ads.js';
 import { canExport, renderReel, saveAndShare, captionAt } from './exporter.js';
 import { LANGUAGES, byCode, fontFor } from '../../shared/languages.js';
 import { initNetwork, onNetworkChange, resolveTier, pickVideo, networkState, TIERS } from './network.js';
@@ -51,7 +52,33 @@ const SEED_STORIES = [
   { id: 's1', title: 'The quiet road to the first light', topic: 'Travel', author: 'meera.ontheroad', city: 'Pune', theme: 'sunrise', read: 4, likes: 1280, body: 'We left before the city woke.\n\nThe road climbed through cool fields and sleepy villages. Tea stalls opened one by one, and the sky slowly changed from indigo to peach.\n\nAt the top, there was no grand viewpoint—just a low stone wall, a few birds, and enough silence to hear the day begin.\n\nSometimes the best itinerary is simply to leave room for a small surprise.' },
   { id: 's2', title: 'A monsoon kitchen, three generations', topic: 'Food', author: 'baarish.wali.chai', city: 'Kolkata', theme: 'lagoon', read: 5, likes: 964, body: 'The rain arrived before lunch. Ma washed the rice while Dida toasted spices in the old iron pan. I was given the important job: keep the window open just enough for the smell to escape.\n\nBy the time khichuri was ready, the whole house had gathered around the kitchen. Nobody measured anything. Nobody needed to.\n\nI wrote down what I could, but the real recipe was the afternoon itself.' },
   { id: 's3', title: 'What my first crop taught me about patience', topic: 'Farming', author: 'soil.and.sun', city: 'Dhenkanal', theme: 'paper', read: 6, likes: 2130, body: 'I thought a good plan would make the field predictable. The first season taught me otherwise.\n\nRain came late, one bed needed replanting, and the seedlings grew at their own pace. We started keeping simple notes: what we sowed, what the sky did, and what changed after each small decision.\n\nThe notes did not make the work effortless. They helped us make the next choice with more care.' },
+  { id: 's4', title: 'Three crops on one acre: my full season plan', topic: 'Farming', author: 'soil.and.sun', city: 'Dhenkanal', theme: 'night', read: 9, likes: 3420, premium: true, body: 'Last year our one-acre plot fed the family and paid for the next season. This is the exact plan, month by month, with what worked and what did not.\n\nJune: we prepared raised beds and planted short-duration paddy on the low side where water collects. On the higher side went okra and cowpea, which tolerate drier soil.\n\nAugust: the cowpea fixed nitrogen while we harvested okra every three days. We kept a simple notebook of every rupee spent and every kilo sold at the weekly haat.\n\nOctober: after the paddy harvest we sowed mustard without tilling, using the leftover moisture. It saved two irrigation cycles.\n\nThe full costs, seed varieties, the market calendar and the three mistakes I will never repeat are below.' },
 ];
+const DEMO_ADS = [
+  { id: 'demo-ad-1', brand: 'Chai Point Co.', headline: 'Monsoon masala chai, delivered in 20 minutes', body: 'Fresh ginger, real spices. First order ₹49.', cta: 'Order now', url: 'https://example.com/chai' },
+  { id: 'demo-ad-2', brand: 'Kisan Seeds', headline: 'Short-duration paddy for the coming season', body: 'Certified seed, delivered to your village.', cta: 'See varieties', url: 'https://example.com/seeds' },
+];
+const MON = { ads_enabled: true, ad_every_n_reels: 8, rewarded_export: true, sponsored_every_n: 6, boost_1d_inr: 49, boost_7d_inr: 249, premium_preview_pct: 30 };
+let likedStories = new Set();
+try { likedStories = new Set(JSON.parse(localStorage.getItem('jhalak-liked-stories') || '[]')); } catch {}
+let demoComments = {};
+try { demoComments = JSON.parse(localStorage.getItem('jhalak-story-comments') || 'null') || { s1: [{ id: 'c1', handle: 'ghumakkad.ravi', body: 'Which road was this? I want to try it next month.', created_at: Date.now() - 5 * 3600e3 }], s2: [{ id: 'c2', handle: 'didi.cooks', body: 'Khichuri on a rainy day is the best memory.', created_at: Date.now() - 26 * 3600e3 }] }; } catch {}
+const saveDemoComments = () => { try { localStorage.setItem('jhalak-story-comments', JSON.stringify(demoComments)); localStorage.setItem('jhalak-liked-stories', JSON.stringify([...likedStories])); } catch {} };
+// What a reader can see: Pro-only stories show a preview to free readers (the server enforces this in live mode).
+function storyView(s) {
+  if (!demo) return { locked: !!s.locked, body: s.body };
+  const locked = !!s.premium && !isPro() && !isMine(s);
+  if (!locked) return { locked, body: s.body };
+  const cut = s.body.slice(0, Math.max(120, Math.floor(s.body.length * MON.premium_preview_pct / 100)));
+  return { locked, body: cut.slice(0, cut.lastIndexOf(' ') > 80 ? cut.lastIndexOf(' ') : cut.length) + '…' };
+}
+const storyLiked = (s) => (demo ? likedStories.has(s.id) : !!s.liked);
+const storyLikes = (s) => (s.likes || 0) + (demo && likedStories.has(s.id) ? 1 : 0);
+const storyComments = (s) => (demo ? (demoComments[s.id] || []).length : s.comments || 0);
+async function nextSponsored(surface) {
+  if (demo) return DEMO_ADS[Math.floor(Math.random() * DEMO_ADS.length)];
+  return api.sponsored({ surface, lang: S.lang, city: S.city });
+}
 let userStories = [];
 let savedStories = new Set();
 try { userStories = JSON.parse(localStorage.getItem('jhalak-stories') || '[]'); } catch {}
@@ -123,7 +150,12 @@ $('netTest').onclick = async () => { $('netTest').disabled = true; $('netTest').
 onNetworkChange(() => { const before = $('saverBtn').textContent; paintSaver(); if ($('saverBtn').textContent !== before) loadAhead(); });
 
 async function loadFeed() {
-  if (S.tab === 'blogs') { cards = []; await loadStories(); renderBlogs(); return; }
+  if (S.tab === 'blogs') {
+    cards = []; await loadStories();
+    renderBlogs.ad = isPro() ? null : await nextSponsored('stories');
+    if (renderBlogs.ad) api.sponsoredEvent(renderBlogs.ad.id, 'impression');
+    renderBlogs(); return;
+  }
   const langs = S.filter === 'mine' ? mine() : S.filter === 'all' ? [] : [S.filter];
   if (demo) {
     const speaks = (r) => (!langs.length || langs.includes(r.lang) ? 1 : 0.3);
@@ -135,6 +167,10 @@ async function loadFeed() {
     catch (e) { reels = []; toast('Could not load the feed: ' + e.message); }
   }
   reels = reels.filter((r) => !blocked.has(r.handle));
+  if (!isPro() && MON.sponsored_every_n > 0 && reels.length > MON.sponsored_every_n) {
+    const ad = await nextSponsored('reels');
+    if (ad) reels.splice(MON.sponsored_every_n, 0, { id: 'sp-' + ad.id, sponsored: ad, handle: ad.brand });
+  }
   renderFeed();
 }
 
@@ -152,7 +188,8 @@ function feedLines(r) {
 function renderFeed() {
   if (S.tab === 'blogs') return renderBlogs();
   if (!reels.length) { $('feed').innerHTML = `<section class="reel" style="display:grid;place-items:center;text-align:center;padding:24px"><div><p style="font-size:20px;font-weight:700">No reels here yet</p><p class="note">Try All languages, or be the first to post in this one.</p></div></section>`; cards = []; return; }
-  $('feed').innerHTML = reels.map((r, i) => `<section class="reel" data-i="${i}">
+  $('feed').innerHTML = reels.map((r, i) => r.sponsored ? `<section class="reel spon" data-i="${i}"><div class="spon-in"><span class="promo-label">SPONSORED</span><span class="brand">${esc(r.sponsored.brand)}</span><h2>${esc(r.sponsored.headline)}</h2><p>${esc(r.sponsored.body || '')}</p><a class="spon-cta" data-spon="${esc(r.sponsored.id)}" href="${esc(r.sponsored.url)}" target="_blank" rel="noopener sponsored">${esc(r.sponsored.cta || 'Learn more')}</a><p class="note">Ads keep Jhalak free. Jhalak Pro removes them.</p></div></section>` : `<section class="reel" data-i="${i}">
+    ${r.promoted ? '<div class="promoted">PROMOTED</div>' : ''}
     ${r.video_url || r.videos ? `<video playsinline muted loop preload="none"></video>` : '<canvas></canvas>'}
     <button class="tr" hidden></button>
     ${r.ai_dubbed ? '<div class="ai">AI-dubbed</div>' : ''}
@@ -168,21 +205,23 @@ function renderFeed() {
     </div></section>`).join('');
   $('feed').scrollTop = 0;
   cards = [...$('feed').querySelectorAll('.reel')].map((el) => ({ el, r: reels[+el.dataset.i], cv: el.querySelector('canvas'), vid: el.querySelector('video'), cap: el.querySelector('.cap'), tr: el.querySelector('.tr'), vis: false, seen: false }));
-  cards.forEach((o) => { io.observe(o.el); paintTr(o); });
+  cards.forEach((o) => { io.observe(o.el); if (!o.r.sponsored) paintTr(o); });
 }
 function renderBlogs() {
   cards = [];
   const list = stories();
+  const spon = isPro() ? null : renderBlogs.ad, every = Math.min(Math.max(2, MON.sponsored_every_n - 2), list.length);
+  const sponCard = (a) => `<article class="story-card sponsored"><div class="spon-body"><span class="promo-label">SPONSORED · ${esc(a.brand)}</span><strong>${esc(a.headline)}</strong><p>${esc(a.body || '')}</p><a class="spon-cta" data-spon="${esc(a.id)}" href="${esc(a.url)}" target="_blank" rel="noopener sponsored">${esc(a.cta || 'Learn more')}</a></div></article>`;
   $('feed').innerHTML = `<div class="stories-view">
     <div class="stories-intro"><div class="eyebrow">THE JHALAK JOURNAL</div><h1>Stories with a little more room.</h1><p>Travel notes, local food, ideas and everyday discoveries from creators across India.</p>
       <button class="write-story-button" id="feedWriteStory"><span>✎</span> Write your story <b>＋</b></button>
     </div>
     <div class="story-section-head"><span>Today’s reads</span><small>${list.length} stories · made for slow scrolling</small></div>
-    <div class="story-grid">${list.map((s) => `<article class="story-card" data-story="${esc(s.id)}">
-      <button class="story-cover ${storyGradients[s.theme] || storyGradients.sunrise}" data-open-story="${esc(s.id)}"><span class="cover-kicker">${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong><i>JHALAK JOURNAL</i></button>
+    <div class="story-grid">${list.map((s, i) => `${spon && i === every ? sponCard(spon) : ''}<article class="story-card" data-story="${esc(s.id)}">
+      <button class="story-cover ${storyGradients[s.theme] || storyGradients.sunrise}" data-open-story="${esc(s.id)}">${s.premium ? '<span class="pro-badge">PRO</span>' : ''}${s.promoted ? '<span class="promo-label">PROMOTED</span>' : ''}<span class="cover-kicker">${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong><i>JHALAK JOURNAL</i></button>
       <div class="story-card-copy"><div class="story-byline"><span class="story-avatar">${esc((s.author || 'J')[0].toUpperCase())}</span><span><b>@${esc(s.author || 'creator')}</b><small>${esc(s.city || 'India')}</small></span>${isMine(s) ? '<span class="follow-pill following">You</span>' : `<button class="follow-pill${followedWriters.has(s.author) ? ' following' : ''}" data-follow="${esc(s.author || '')}">${followedWriters.has(s.author) ? 'Following' : 'Follow'}</button>`}</div>
-        <p>${esc(s.body.slice(0, 128))}${s.body.length > 128 ? '…' : ''}</p><div class="story-card-actions"><span>♡ ${fmt(s.likes || 0)}</span><button data-save-story="${esc(s.id)}">${savedStories.has(s.id) ? '★ Saved' : '☆ Save'}</button><button data-open-story="${esc(s.id)}">Read story <b>↗</b></button></div></div>
-    </article>`).join('')}</div>
+        <p>${esc(storyView(s).body.slice(0, 128))}${s.body.length > 128 ? '…' : ''}</p><div class="story-card-actions"><button class="${storyLiked(s) ? 'liked' : ''}" data-like-story="${esc(s.id)}" aria-label="Like">${storyLiked(s) ? '♥' : '♡'} ${fmt(storyLikes(s))}</button><button data-open-story="${esc(s.id)}" aria-label="Comments">💬 ${fmt(storyComments(s))}</button><button data-save-story="${esc(s.id)}">${savedStories.has(s.id) ? '★ Saved' : '☆ Save'}</button><button data-open-story="${esc(s.id)}">Read story <b>↗</b></button></div></div>
+    </article>`).join('')}${spon && every === list.length ? sponCard(spon) : ''}</div>
     <div class="journal-footer"><span>Made for all the things a 30-second reel can’t hold.</span><span>✦</span></div>
   </div>`;
   $('feed').scrollTop = 0;
@@ -199,7 +238,7 @@ const io = new IntersectionObserver((es) => es.forEach((e) => {
   o.vis = e.isIntersecting;
   if (o.vis) { current_i = cards.indexOf(o); loadAhead(); }
   if (o.vid) o.vis ? o.vid.play().catch(() => {}) : o.vid.pause();
-  if (o.vis && !o.seen) { o.seen = true; api.view(o.r.id); }
+  if (o.vis && !o.seen) { o.seen = true; if (o.r.sponsored) api.sponsoredEvent(o.r.sponsored.id, 'impression'); else { api.view(o.r.id); ads.reelSeen(isPro(), (t) => api.adEvent(t)); } }
 }), { root: $('feed'), threshold: 0.6 });
 
 let current_i = 0;
@@ -239,6 +278,10 @@ $('feed').addEventListener('click', (e) => {
   if (e.target.closest('#feedWriteStory')) { openBlogEditor(); return; }
   const openStoryBtn = e.target.closest('[data-open-story]');
   if (openStoryBtn) { const s = stories().find((x) => String(x.id) === openStoryBtn.dataset.openStory); if (s) showStory(s); return; }
+  const sp = e.target.closest('[data-spon]');
+  if (sp) { api.sponsoredEvent(isNaN(+sp.dataset.spon) ? sp.dataset.spon : +sp.dataset.spon, 'click'); return; }
+  const likeBtn = e.target.closest('[data-like-story]');
+  if (likeBtn) { const s = stories().find((x) => String(x.id) === likeBtn.dataset.likeStory); if (s) toggleStoryLike(s).then(() => renderBlogs()); return; }
   const saveStoryBtn = e.target.closest('[data-save-story]');
   if (saveStoryBtn) { const s = stories().find((x) => String(x.id) === saveStoryBtn.dataset.saveStory); if (s) { toggleSave(s); renderBlogs(); } return; }
   const followBtn = e.target.closest('[data-follow]');
@@ -270,7 +313,12 @@ function showStory(s) {
   cover.innerHTML = `<span>${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong>`;
   $('blogReadMeta').textContent = `By @${s.author || 'creator'} · ${s.city || 'India'}`;
   $('blogReadTitle').textContent = s.title;
-  $('blogReadBody').innerHTML = storyText(s.body);
+  const view = storyView(s);
+  $('blogReadBody').innerHTML = storyText(view.body);
+  $('blogLock').hidden = !view.locked;
+  paintReaderLike(s);
+  $('blogReadTip').hidden = isMine(s); $('blogReadBoost').hidden = !isMine(s);
+  loadComments(s);
   $('blogReadSave').textContent = savedStories.has(s.id) ? '★ Saved story' : '☆ Save story';
   $('blogReadFollow').hidden = isMine(s); $('blogReadReport').hidden = isMine(s);
   const following = followedWriters.has(s.author);
@@ -278,6 +326,70 @@ function showStory(s) {
   $('blogReadFollow').classList.toggle('following', following);
   open('blogReadSheet');
 }
+async function toggleStoryLike(s) {
+  if (!demo && !api.signedIn()) { open('loginSheet'); return; }
+  if (demo) { likedStories.has(s.id) ? likedStories.delete(s.id) : likedStories.add(s.id); saveDemoComments(); return; }
+  try { const r = await api.likeStory(s.id, !s.liked); if (r) { s.liked = r.liked; s.likes = r.likes; } } catch (e) { toast(e.message); }
+}
+function paintReaderLike(s) { const on = storyLiked(s); $('blogReadLike').textContent = `${on ? '♥' : '♡'} ${fmt(storyLikes(s))}`; $('blogReadLike').classList.toggle('following', on); }
+$('blogReadLike').onclick = async () => { if (!readingStory) return; await toggleStoryLike(readingStory); paintReaderLike(readingStory); if (S.tab === 'blogs') renderBlogs(); };
+$('blogUnlock').onclick = () => { close('blogReadSheet'); paintPrices(); open('proSheet'); };
+$('blogReadTip').onclick = () => { if (!readingStory) return; current = { id: readingStory.id, user_id: readingStory.author_id, handle: readingStory.author, kind: 'story' }; $('tipWho').textContent = '@' + readingStory.author; close('blogReadSheet'); open('tipSheet'); };
+$('blogReadBoost').onclick = () => { if (!readingStory) return; openBoost('story', readingStory.id, 'your story'); };
+/* comments */
+let commentsFor = null;
+async function loadComments(s) {
+  commentsFor = s;
+  let items = [];
+  if (demo) items = (demoComments[s.id] || []).map((c) => ({ ...c, can_delete: c.mine }));
+  else { try { items = (await api.comments(s.id))?.items || []; } catch (e) { toast(e.message); } }
+  if (commentsFor !== s) return;
+  $('cmtHead').textContent = items.length ? `Comments (${items.length})` : 'Comments';
+  $('cmtList').innerHTML = items.length ? items.map((c) => `<div class="cmt"><span class="story-avatar">${esc((c.handle || '?')[0].toUpperCase())}</span><div><b>@${esc(c.handle)}</b><small>${esc(ago(c.created_at))}</small><p>${esc(c.body)}</p></div>${c.can_delete ? `<button class="cmt-act" data-del-cmt="${esc(c.id)}">Delete</button>` : `<button class="cmt-act" data-rep-cmt="${esc(c.id)}">Report</button>`}</div>`).join('') : '<p class="note">No comments yet. Be the first.</p>';
+}
+function ago(t) { const m = (Date.now() - t) / 60e3; return m < 1 ? 'now' : m < 60 ? `${Math.round(m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; }
+$('cmtForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const s = commentsFor, body = $('cmtInput').value.trim(); if (!s || !body) return;
+  if (!demo && !api.signedIn()) { close('blogReadSheet'); open('loginSheet'); return; }
+  $('cmtPost').disabled = true;
+  try {
+    if (demo) { (demoComments[s.id] ||= []).push({ id: 'c' + Date.now(), handle: S.user?.handle || 'you', body, created_at: Date.now(), mine: true }); saveDemoComments(); }
+    else { await api.addComment(s.id, body); s.comments = (s.comments || 0) + 1; }
+    $('cmtInput').value = ''; await loadComments(s); if (S.tab === 'blogs') renderBlogs();
+  } catch (err) { toast(err.message); } finally { $('cmtPost').disabled = false; }
+};
+$('cmtList').onclick = async (e) => {
+  const s = commentsFor; if (!s) return;
+  const del = e.target.closest('[data-del-cmt]'), rep = e.target.closest('[data-rep-cmt]');
+  try {
+    if (del) {
+      if (demo) { demoComments[s.id] = (demoComments[s.id] || []).filter((c) => c.id !== del.dataset.delCmt); saveDemoComments(); }
+      else { await api.deleteComment(+del.dataset.delCmt); s.comments = Math.max(0, (s.comments || 1) - 1); }
+      await loadComments(s); toast('Comment deleted');
+    }
+    if (rep) { await api.reportComment(isNaN(+rep.dataset.repCmt) ? rep.dataset.repCmt : +rep.dataset.repCmt, 'harassment'); rep.textContent = 'Reported'; rep.disabled = true; toast('Comment reported. Thank you.'); }
+  } catch (err) { toast(err.message); }
+};
+/* boosts (paid promotion) */
+let boostTarget = null, boostProduct = 'boost_1d';
+function openBoost(type, id, label) {
+  if (!demo && !api.signedIn()) { open('loginSheet'); return; }
+  boostTarget = { type, id }; $('boostWhat').textContent = label;
+  $('boostP1').textContent = `₹${MON.boost_1d_inr}`; $('boostP7').textContent = `₹${MON.boost_7d_inr} · best value`; $('boostDemo').hidden = !billing.demo;
+  close('blogReadSheet'); close('expSheet'); open('boostSheet');
+}
+$('boostSheet').addEventListener('click', (e) => { const b = e.target.closest('[data-boost]'); if (!b) return; boostProduct = b.dataset.boost; $('boostSheet').querySelectorAll('[data-boost]').forEach((x) => x.classList.toggle('on', x === b)); });
+$('boostBuy').onclick = async () => {
+  if (!boostTarget) return;
+  $('boostBuy').disabled = true;
+  try {
+    const tx = await billing.buyConsumable('jhalak_' + boostProduct);
+    if (!tx) return; // cancelled
+    const r = await api.boost({ target_type: boostTarget.type, target_id: boostTarget.id, product: boostProduct, transaction_id: tx });
+    close('boostSheet'); toast(`Promoted until ${new Date(r.ends_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${demo ? ' (demo)' : ''}`);
+  } catch (err) { toast(err.message); } finally { $('boostBuy').disabled = false; }
+};
 $('blogReadFollow').onclick = () => {
   if (!readingStory) return;
   const on = toggleFollow(readingStory.author);
@@ -316,7 +428,16 @@ let tipAmt = 51;
 $('amts').innerHTML = [21, 51, 101, 251].map((a) => `<button class="opt${a === tipAmt ? ' on' : ''}" data-a="${a}" style="justify-content:center;font-weight:800">₹${a}</button>`).join('');
 $('amts').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; tipAmt = +b.dataset.a; $('amts').querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b)); };
 $('tipDemo').hidden = !demo;
-$('tipSend').onclick = async () => { try { await api.tip(current.user_id, tipAmt); close('tipSheet'); toast(demo ? `Demo: ₹${tipAmt} tip to @${current.handle}` : 'Opening your UPI app…'); } catch (e) { toast(e.message); } };
+// Tips are digital purchases, so on phones they go through Google Play / App Store billing (store rules).
+$('tipSend').onclick = async () => {
+  if (!demo && !api.signedIn()) { close('tipSheet'); open('loginSheet'); return; }
+  try {
+    const tx = await billing.buyConsumable('jhalak_tip_' + tipAmt);
+    if (!tx) return;
+    await api.tip(current.user_id, tipAmt, { transaction_id: tx, target: current.kind === 'story' ? 'story:' + current.id : 'reel:' + current.id });
+    close('tipSheet'); toast(demo ? `Demo: ₹${tipAmt} tip to @${current.handle}` : `Thank you! ₹${tipAmt} sent to @${current.handle}`);
+  } catch (e) { toast(e.message); }
+};
 $('grvSend').onclick = async () => {
   try {
     const r = await api.grievance({ category: $('grvCat').value, subject: $('grvSub').value, email: $('grvEmail').value, body: $('grvBody').value, reel_id: typeof current?.id === 'number' ? current.id : undefined });
@@ -335,6 +456,7 @@ function openBlogEditor() {
   $('blogTitle').value = d.title || '';
   $('blogTopic').value = d.topic || 'Travel';
   $('blogBody').value = d.body || '';
+  $('blogPremium').checked = !!d.premium;
   blogTheme = d.theme || 'sunrise';
   if (d.title || d.body) toast('Draft restored');
   document.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b.dataset.theme === blogTheme));
@@ -367,12 +489,12 @@ $('blogPublish').onclick = () => {
   if (!demo) {
     if (!api.signedIn()) { open('loginSheet'); return; }
     $('blogPublish').disabled = true;
-    api.publishStory({ title, topic: $('blogTopic').value, theme: blogTheme, body })
+    api.publishStory({ title, topic: $('blogTopic').value, theme: blogTheme, body, premium: $('blogPremium').checked })
       .then((s) => { serverStories.unshift(s); try { localStorage.removeItem('jhalak-blog-draft'); } catch {} S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live'); })
       .catch((e) => toast(e.message)).finally(() => ($('blogPublish').disabled = false));
     return;
   }
-  const s = { id: `local-${Date.now()}`, title, topic: $('blogTopic').value, author: S.user?.handle || 'you', city: S.city || 'India', theme: blogTheme, read: storyMins(body), likes: 0, body, createdAt: new Date().toISOString() };
+  const s = { id: `local-${Date.now()}`, title, topic: $('blogTopic').value, author: S.user?.handle || 'you', city: S.city || 'India', theme: blogTheme, read: storyMins(body), likes: 0, body, premium: $('blogPremium').checked, createdAt: new Date().toISOString() };
   userStories.unshift(s);
   try { localStorage.setItem('jhalak-stories', JSON.stringify(userStories)); localStorage.removeItem('jhalak-blog-draft'); } catch {}
   S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live on this device (demo)');
@@ -519,8 +641,10 @@ async function audioToWav(file, maxSec) {
 /* ---------------- export + post ---------------- */
 let quality = 720, fps = 30;
 $('exportBtn').onclick = () => {
-  $('expChoose').hidden = false; $('expWork').hidden = true; $('expDone').hidden = true; showErr('expErr');
+  $('expChoose').hidden = false; $('expWork').hidden = true; $('expDone').hidden = true; $('postBtn').hidden = false; showErr('expErr');
   $('opt60').hidden = tier().id !== 'high';
+  E.rewardUnlocked = false; $('rewardBtn').hidden = isPro() || !ads.rewardedAvailable(); $('rewardBtn').textContent = 'Watch a short ad: export without watermark';
+  $('promoteReel').hidden = true;
   $('expSummary').textContent = `${editedLen().toFixed(1)}s · captions in ${[E.lang, ...E.bridge].map(native).join(', ')}${E.dub ? ' · AI-dubbed' : ''}`;
   open('expSheet');
 };
@@ -530,11 +654,17 @@ $('expSheet').addEventListener('click', (e) => {
   if ((b.dataset.q === '1080' || b.dataset.q === '1080-60') && !isPro()) { close('expSheet'); open('proSheet'); return; }
   quality = parseInt(b.dataset.q, 10); fps = b.dataset.q.endsWith('-60') ? 60 : 30; $('expSheet').querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b));
 });
+$('rewardBtn').onclick = async () => {
+  $('rewardBtn').disabled = true;
+  const ok = await ads.rewarded((t) => api.adEvent(t));
+  $('rewardBtn').disabled = false;
+  if (ok) { E.rewardUnlocked = true; $('rewardBtn').textContent = 'Unlocked: this export has no watermark'; $('rewardBtn').disabled = true; } else toast('No ad available right now. Try again later.');
+};
 $('doExport').onclick = async () => {
   if (!canExport()) { showErr('expErr', new Error('This device cannot record video. Update Android System WebView or iOS.')); return; }
   $('expChoose').hidden = true; $('expWork').hidden = false; E.playing = false;
   try {
-    E.blob = await renderReel({ video: E.video ? vid : null, scene: E.scene, duration: srcDuration(), cuts: applied(), segments: previewSegments(), style: E.style, lang: previewLang(), watermark: !isPro() || quality === 720, quality, fps, onProgress: (p) => ($('expBar').style.width = (p * 100).toFixed(0) + '%') });
+    E.blob = await renderReel({ video: E.video ? vid : null, scene: E.scene, duration: srcDuration(), cuts: applied(), segments: previewSegments(), style: E.style, lang: previewLang(), watermark: E.rewardUnlocked ? false : (!isPro() || quality === 720), quality, fps, onProgress: (p) => ($('expBar').style.width = (p * 100).toFixed(0) + '%') });
     $('expVideo').src = URL.createObjectURL(E.blob); $('expWork').hidden = true; $('expDone').hidden = false;
   } catch (err) { $('expWork').hidden = true; $('expChoose').hidden = false; showErr('expErr', err); }
   E.playing = true;
@@ -543,10 +673,13 @@ $('postBtn').onclick = async () => {
   if (!demo && !api.signedIn()) { close('expSheet'); open('loginSheet'); return; }
   try {
     const captions = { [E.lang]: E.tr.segments.map((s) => s.text), ...Object.fromEntries(E.bridge.map((c) => [c, E.tracks[c]])) };
-    await api.publish(E.blob, { lang: E.lang, scene: E.video ? null : E.scene, duration: editedLen(), captions, audio: AUDIOS[E.audio][0], ai_dubbed: !!E.dub });
+    const posted = await api.publish(E.blob, { lang: E.lang, scene: E.video ? null : E.scene, duration: editedLen(), captions, audio: AUDIOS[E.audio][0], ai_dubbed: !!E.dub });
+    E.rewardUnlocked = false; E.postedId = posted?.id;
+    if (E.postedId) { $('promoteReel').hidden = false; $('postBtn').hidden = true; toast(demo ? 'Demo: posted. Promote it to reach more people.' : 'Posted! Promote it to reach more people.'); return; }
     close('expSheet'); toast(demo ? 'Demo: your reel would now be live in ' + [E.lang, ...E.bridge].length + ' languages' : 'Posted! Live in ' + Object.keys(captions).length + ' languages.');
   } catch (e) { showErr('expErr', e); }
 };
+$('promoteReel').onclick = () => openBoost('reel', E.postedId, 'your reel');
 $('shareBtn').onclick = async () => { try { const r = await saveAndShare(E.blob); if (!r.native) toast('Preview is above. In the app this saves to your gallery and opens the share sheet.'); } catch (e) { showErr('expErr', e); } };
 
 /* ---------------- pro ---------------- */
@@ -555,7 +688,7 @@ const paintPrices = () => { $('priceY').textContent = billing.price('y', `₹${S
 document.querySelector('.plans').onclick = (e) => { const b = e.target.closest('.plan'); if (!b) return; plan = b.dataset.plan; document.querySelectorAll('.plan').forEach((x) => x.classList.toggle('on', x === b)); };
 $('buy').onclick = async () => { if (isPro()) { close('proSheet'); return; } try { if (await billing.buy(plan)) { close('proSheet'); toast('Pro is on. Enjoy!'); } } catch (e) { showErr('proErr', e); } };
 $('restore').onclick = async () => { try { toast((await billing.restore()) ? 'Pro restored' : 'No active Pro found for this account'); } catch (e) { showErr('proErr', e); } };
-billing.onChange(() => { paintPrices(); renderEditor(); if (!$('vMe').hidden) renderMe(); });
+billing.onChange(() => { paintPrices(); renderEditor(); if (!$('vMe').hidden) renderMe(); if (S.tab === 'blogs') loadFeed(); else if (isPro()) { reels = reels.filter((r) => !r.sponsored); renderFeed(); } });
 
 /* ---------------- me / settings / login ---------------- */
 let langMode = 'main', confirmDelete = false;
@@ -575,7 +708,7 @@ function renderMe() {
     <a class="rowbtn" href="${LINKS.terms}"><span>Terms of use</span><span class="val">›</span></a>
     <a class="rowbtn" href="${LINKS.privacy}"><span>Privacy policy</span><span class="val">›</span></a>
     ${signed ? `<button class="rowbtn" id="meOut"><span>Sign out</span></button><button class="rowbtn" id="meDel"><span style="color:#ff7aa8">${confirmDelete ? 'Tap again to delete your account and reels' : 'Delete account'}</span></button>` : ''}
-    <p class="note">Jhalak 1.1 · creator stories${demo ? ' · demo mode with sample data' : ''}</p>`;
+    <p class="note">Jhalak 1.2 · stories, likes and comments${demo ? ' · demo mode with sample data' : ''}</p>`;
 }
 $('me').addEventListener('click', async (e) => {
   const id = e.target.closest('[id]')?.id;
@@ -637,7 +770,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   if (!document.hidden) {
     if (!$('vFeed').hidden) for (const o of cards) {
-      if (!o.vis) continue;
+      if (!o.vis || o.r.sponsored) continue;
       if (o.cv) { const d = fit(o.cv), c = o.cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); SCENES[o.r.scene || 'chai'](c, o.cv.width / d, o.cv.height / d, T); }
       const lines = feedLines(o.r); if (!lines.length) continue;
       const li = Math.floor(T / 2.6) % lines.length, words = lines[li].split(' ');
@@ -664,7 +797,8 @@ function frame(now) {
   paintSaver(); renderLangChips(); paintFeedTabs();
   try {
     const cfg = await api.config();
-    if (cfg) { S.prices = { m: cfg.prices.monthly_inr, y: cfg.prices.yearly_inr, trial: cfg.prices.trial_days }; S.freeExtra = cfg.limits.free_extra_caption_tracks; }
+    if (cfg) { S.prices = { m: cfg.prices.monthly_inr, y: cfg.prices.yearly_inr, trial: cfg.prices.trial_days }; S.freeExtra = cfg.limits.free_extra_caption_tracks; if (cfg.monetization) Object.assign(MON, cfg.monetization); }
+    ads.configure(MON); ads.init().catch(console.warn);
     if (!demo && api.signedIn()) { S.user = await api.me(); billing.init(S.user.id).catch(console.warn); }
   } catch (e) { console.warn(e); }
   initNetwork(apiBase).catch(console.warn);

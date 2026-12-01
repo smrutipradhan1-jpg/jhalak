@@ -34,6 +34,7 @@
         <div class="blog-cover-preview theme-sunrise" id="blogPreview"><span class="cover-kicker" id="blogPreviewTopic">TRAVEL · 4 MIN READ</span><strong id="blogPreviewTitle">Your story cover</strong><i>jhalak journal</i></div>
         <div class="theme-picker" id="blogThemes" aria-label="Choose a cover style"><button class="theme-dot active" data-theme="sunrise" aria-label="Sunrise"></button><button class="theme-dot" data-theme="lagoon" aria-label="Lagoon"></button><button class="theme-dot" data-theme="paper" aria-label="Paper"></button><button class="theme-dot" data-theme="orchid" aria-label="Orchid"></button><button class="theme-dot" data-theme="night" aria-label="Night sky"></button></div>
         <label class="field"><span>Your story</span><textarea id="blogBody" rows="12" maxlength="12000" placeholder="Start with a moment, a place, or a question…"></textarea></label>
+        <label class="premium-toggle"><input type="checkbox" id="blogPremium"><span><b>Pro readers only</b><small>Free readers see the first part and are invited to join Jhalak Pro to read the rest.</small></span></label>
         <div class="blog-writing-hint"><b>✦ Writer’s space</b><span>Use short paragraphs, add your own voice, and let readers follow the journey.</span></div>
         <small class="char-count" id="blogCount">0 / 12,000</small>
       </div>
@@ -121,12 +122,14 @@
       <button class="opt on" data-q="720"><span>720p<small>Free, with Jhalak watermark</small></span></button>
       <button class="opt" data-q="1080"><span>1080p<span class="pro">PRO</span><small>No watermark</small></span></button>
       <button class="opt" data-q="1080-60" id="opt60" hidden><span>1080p · 60 fps<span class="pro">PRO</span><small>Smoothest. Recommended on 5G or Wi-Fi.</small></span></button>
+      <button class="ghost big" id="rewardBtn" hidden>Watch a short ad: export without watermark</button>
       <button class="cta big" id="doExport">Render</button>
     </div>
     <div id="expWork" hidden><p>Rendering on your phone…</p><div class="prog"><div id="expBar"></div></div></div>
     <div id="expDone" hidden>
       <video class="result" id="expVideo" controls playsinline></video>
       <button class="cta big" id="postBtn">Post to Jhalak</button>
+      <button class="ghost big" id="promoteReel" style="margin-top:8px" hidden>Promote this reel</button>
       <button class="ghost big" id="shareBtn" style="margin-top:8px">Save or share to WhatsApp, Instagram…</button>
     </div>
     <p class="err" id="expErr" hidden></p>
@@ -196,7 +199,21 @@
     <button class="create-choice" id="chooseBlog"><span class="choice-icon blog-icon">✎</span><span><b>Write a blog story</b><small>Long-form writing with beautiful covers</small></span><span class="choice-arrow">›</span></button>
     <button class="link" data-close>Cancel</button>
   </div></div>
-  <div class="sheet blog-read-sheet" id="blogReadSheet" hidden><article class="in"><div class="sheet-handle"></div><div class="blog-read-cover" id="blogReadCover"></div><div class="blog-read-meta" id="blogReadMeta"></div><h1 id="blogReadTitle"></h1><div class="blog-read-body" id="blogReadBody"></div><div class="blog-read-actions"><button class="ghost" id="blogReadSave">☆ Save story</button><button class="cta" id="blogReadFollow">Follow writer</button></div><div class="row2"><button class="link" data-close>Close story</button><button class="link" id="blogReadReport">Report story</button></div></article></div>
+  <div class="sheet blog-read-sheet" id="blogReadSheet" hidden><article class="in"><div class="sheet-handle"></div><div class="blog-read-cover" id="blogReadCover"></div><div class="blog-read-meta" id="blogReadMeta"></div><h1 id="blogReadTitle"></h1><div class="blog-read-body" id="blogReadBody"></div>
+    <div class="lockbox" id="blogLock" hidden><b>Keep reading with Jhalak Pro</b><span>This writer made the full story for Pro members.</span><button class="cta" id="blogUnlock">Unlock with Pro</button></div>
+    <div class="blog-read-actions"><button class="ghost" id="blogReadLike">♡ Like</button><button class="ghost" id="blogReadSave">☆ Save story</button><button class="cta" id="blogReadFollow">Follow writer</button></div>
+    <div class="blog-read-actions"><button class="ghost" id="blogReadTip">₹ Tip writer</button><button class="ghost" id="blogReadBoost" hidden>Promote story</button></div>
+    <section class="comments"><h3 id="cmtHead">Comments</h3><div id="cmtList"></div>
+      <form id="cmtForm" class="cmt-form"><input id="cmtInput" maxlength="500" placeholder="Add a kind comment…" aria-label="Write a comment" autocomplete="off"><button class="cta" id="cmtPost">Post</button></form></section><div class="row2"><button class="link" data-close>Close story</button><button class="link" id="blogReadReport">Report story</button></div></article></div>
+  <div class="sheet" id="boostSheet" hidden><div class="in">
+    <h2>Promote <span id="boostWhat">your post</span></h2>
+    <p>Show it to more people in your language and city. Promoted posts are labelled "Promoted".</p>
+    <button class="opt on" data-boost="boost_1d"><span>1 day<small id="boostP1">₹49</small></span></button>
+    <button class="opt" data-boost="boost_7d"><span>7 days<small id="boostP7">₹249 · best value</small></span></button>
+    <button class="cta big" id="boostBuy">Promote now</button>
+    <p class="demo" id="boostDemo">Demo: no payment is taken. In the app this is a Google Play / App Store purchase.</p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
   <div class="toast" id="toast" hidden></div>
 </div>
 <script type="module" src="./src/main.js"></script>

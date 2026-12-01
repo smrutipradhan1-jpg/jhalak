@@ -28,6 +28,17 @@ export function openDb(file) {
   CREATE TABLE IF NOT EXISTS story_reports (
     id INTEGER PRIMARY KEY, story_id INTEGER REFERENCES stories(id), reporter_id INTEGER, reason TEXT NOT NULL, details TEXT DEFAULT '',
     status TEXT DEFAULT 'open', action TEXT, created_at INTEGER NOT NULL, handled_at INTEGER);
+  CREATE TABLE IF NOT EXISTS story_likes (user_id INTEGER, story_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, story_id));
+  CREATE TABLE IF NOT EXISTS story_comments (id INTEGER PRIMARY KEY, story_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL, status TEXT DEFAULT 'live', created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS story_comments_story ON story_comments(story_id, status, created_at);
+  CREATE TABLE IF NOT EXISTS comment_reports (id INTEGER PRIMARY KEY, comment_id INTEGER NOT NULL, reporter_id INTEGER, reason TEXT NOT NULL, status TEXT DEFAULT 'open', created_at INTEGER NOT NULL, handled_at INTEGER);
+  CREATE TABLE IF NOT EXISTS campaigns (id INTEGER PRIMARY KEY, brand TEXT NOT NULL, headline TEXT NOT NULL, body TEXT DEFAULT '', cta TEXT DEFAULT 'Learn more', url TEXT NOT NULL,
+    surface TEXT DEFAULT 'both', langs TEXT DEFAULT '[]', cities TEXT DEFAULT '[]', cpm_inr REAL NOT NULL, budget_inr REAL NOT NULL, status TEXT DEFAULT 'active',
+    starts_at INTEGER, ends_at INTEGER, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS campaign_stats (campaign_id INTEGER, day TEXT, impressions INTEGER DEFAULT 0, clicks INTEGER DEFAULT 0, PRIMARY KEY(campaign_id, day));
+  CREATE TABLE IF NOT EXISTS boosts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, product TEXT NOT NULL, price_inr REAL NOT NULL,
+    transaction_id TEXT UNIQUE, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS ad_stats (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY(day, type));
   CREATE TABLE IF NOT EXISTS blocks (user_id INTEGER, blocked_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, blocked_id));
   CREATE TABLE IF NOT EXISTS likes (user_id INTEGER, reel_id INTEGER, PRIMARY KEY(user_id, reel_id));
   CREATE TABLE IF NOT EXISTS reports (
@@ -47,7 +58,8 @@ export function openDb(file) {
   CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor TEXT, action TEXT, target TEXT, at INTEGER NOT NULL);
   `);
   // Migrations for databases created by earlier versions.
-  for (const sql of ["ALTER TABLE reels ADD COLUMN media_variants TEXT DEFAULT '{}'"]) { try { db.exec(sql); } catch {} }
+  for (const sql of ["ALTER TABLE reels ADD COLUMN media_variants TEXT DEFAULT '{}'", 'ALTER TABLE stories ADD COLUMN premium INTEGER DEFAULT 0',
+    'ALTER TABLE stories ADD COLUMN comments INTEGER DEFAULT 0', "ALTER TABLE tips ADD COLUMN target TEXT DEFAULT ''"]) { try { db.exec(sql); } catch {} }
   return db;
 }
 
@@ -62,6 +74,15 @@ export const DEFAULT_SETTINGS = {
   creator_tip_share: 0.9,
   min_age: 13,
   feed_mix_local_pct: 60,
+  // Monetisation
+  ads_enabled: true,            // AdMob ads for free users
+  ad_every_n_reels: 8,          // full-screen ad after every N reels watched
+  rewarded_export: true,        // free users can watch an ad for one watermark-free export
+  admob_ecpm_inr: 40,           // only used to estimate ad revenue in the console
+  sponsored_every_n: 6,         // a direct-sold Sponsored card after every N feed items
+  boost_1d_inr: 49,             // shown in the app; the real price is the store product price
+  boost_7d_inr: 249,
+  premium_preview_pct: 30,      // how much of a Pro-only story free readers can see
 };
 
 export function getSettings(db) {

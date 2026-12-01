@@ -43,7 +43,17 @@ function sampleStore() {
       ['Photos from my classmate’s party', 'Personal', 'anon.user77', 1, 'harassment'],
     ].map(([title, topic, handle, n, reasons], i) => ({ id: 200 + i, title, topic, handle, user_id: 50 + i, status: 'live', user_status: 'active', open_reports: n, reasons, created_at: t - (i + 1) * 5 * H, excerpt: 'Sample story excerpt shown to the moderator so they can judge the text without opening the app…' })),
     langs: LANGUAGES.map((l) => ({ code: l.code, name: l.name, native: l.native, script: l.script, rtl: !!l.rtl, sample_needs_review: !!l.review, enabled: true, provider: 'auto', reviewed: !l.review, reels: Math.round((weights[l.code] || 0.6) * 41) })),
-    settings: { price_monthly_inr: 99, price_yearly_inr: 699, trial_days: 7, free_extra_caption_tracks: 2, max_reel_seconds: 90, data_saver_default: true, tips_enabled: true, creator_tip_share: 0.9, min_age: 13, feed_mix_local_pct: 60 },
+    settings: { price_monthly_inr: 99, price_yearly_inr: 699, trial_days: 7, free_extra_caption_tracks: 2, max_reel_seconds: 90, data_saver_default: true, tips_enabled: true, creator_tip_share: 0.9, min_age: 13, feed_mix_local_pct: 60,
+      ads_enabled: true, ad_every_n_reels: 8, rewarded_export: true, admob_ecpm_inr: 40, sponsored_every_n: 6, boost_1d_inr: 49, boost_7d_inr: 249, premium_preview_pct: 30 },
+    campaigns: [
+      { id: 1, brand: 'Chai Point Co.', headline: 'Monsoon masala chai, delivered in 20 minutes', body: 'First order ₹49.', cta: 'Order now', url: 'https://example.com/chai', surface: 'both', langs: ['hi', 'mr'], cities: ['Pune', 'Mumbai'], cpm_inr: 120, budget_inr: 60000, status: 'active', impressions: 312400, clicks: 4210 },
+      { id: 2, brand: 'Kisan Seeds', headline: 'Short-duration paddy for the coming season', body: 'Certified seed, delivered to your village.', cta: 'See varieties', url: 'https://example.com/seeds', surface: 'stories', langs: ['or', 'bn', 'as'], cities: [], cpm_inr: 90, budget_inr: 25000, status: 'active', impressions: 118300, clicks: 2905 },
+      { id: 3, brand: 'Shaadi Studio', headline: 'Wedding films from ₹29,999', body: '', cta: 'Get a quote', url: 'https://example.com/shaadi', surface: 'reels', langs: ['te', 'ta'], cities: ['Hyderabad', 'Chennai'], cpm_inr: 150, budget_inr: 40000, status: 'paused', impressions: 95000, clicks: 1102 },
+    ],
+    comments: [
+      { id: 501, body: 'Fake! Nobody believe this guy, he is a fraud', handle: 'angry.uncle', story_title: 'Why I left my desk job for music', open_reports: 2, reasons: 'harassment', status: 'live', created_at: t - 4 * H },
+      { id: 502, body: 'Earn ₹50,000 a day from home, DM me now!!!', handle: 'easy.money.99', story_title: 'A monsoon kitchen, three generations', open_reports: 5, reasons: 'spam', status: 'live', created_at: t - 9 * H },
+    ],
     audit: [{ id: 1, actor: 'owner', action: 'settings_update', target: 'price_monthly_inr', at: t - 50 * H }],
   };
   const due = (g) => !g.acked_at ? g.created_at + 24 * H : g.created_at + (['intimate_imagery', 'impersonation'].includes(g.category) ? 24 * H : g.category === 'content_removal' ? 72 * H : 15 * D);
@@ -53,7 +63,7 @@ function sampleStore() {
     async stats() {
       return { users: 18420, new_users_24h: 612, reels_live: daily.reduce((a, x) => a + x.n, 0) + 6100, reels_24h: daily.at(-1).n, pro_active: 742,
         open_reports: S.reports.filter((r) => r.status === 'open').length,
-        stories_live: 1840 + S.stories.filter((x) => x.status === 'live').length, stories_24h: 64, open_story_reports: S.stories.filter((x) => x.open_reports).length, open_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status)).length,
+        stories_live: 1840 + S.stories.filter((x) => x.status === 'live').length, stories_24h: 64, open_story_reports: S.stories.filter((x) => x.open_reports).length, open_comment_reports: S.comments.filter((c) => c.open_reports).length, open_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status)).length,
         overdue_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status) && due(g) < Date.now()).length,
         revenue_30d_inr: 742 * 0.62 * 99 + 742 * 0.38 * 699 / 12, tips_30d_inr: 48210,
         reels_by_lang: S.langs.filter((l) => l.reels).map((l) => ({ lang: l.code, n: l.reels })).sort((a, b) => b.n - a.n), reels_daily: daily };
@@ -68,6 +78,23 @@ function sampleStore() {
     async creatorAction(id, a) { const c = S.creators.find((x) => x.id === id); if (a === 'verify') c.verified = 1; if (a === 'unverify') c.verified = 0; if (a === 'ban') c.status = 'banned'; if (a === 'unban') c.status = 'active'; log('creator_' + a, id); },
     async languages() { return S.langs; },
     async setLanguage(code, v) { Object.assign(S.langs.find((l) => l.code === code), v); log('language_update', code); },
+    async revenue() {
+      const ads = 412000 / 1000 * S.settings.admob_ecpm_inr, sponsored = S.campaigns.reduce((a, c) => a + c.impressions / 1000 * c.cpm_inr, 0);
+      const sources = [
+        { id: 'subscriptions', label: 'Jhalak Pro subscriptions', inr: 742 * 0.62 * 99 + 742 * 0.38 * 699 / 12, note: 'Paid to you by Google Play / Apple monthly, after their 15% fee' },
+        { id: 'ads', label: 'AdMob ads (estimate)', inr: ads, note: `412,000 ads shown at ₹${S.settings.admob_ecpm_inr} eCPM. AdMob pays monthly.` },
+        { id: 'sponsored', label: 'Sponsored posts (direct brands)', inr: sponsored, note: 'Delivered value at each campaign CPM. You invoice the brands.' },
+        { id: 'boosts', label: 'Creator boosts', inr: 612 * 49 + 141 * 249, note: 'In-app purchases via the stores' },
+        { id: 'tips', label: 'Tips: your share', inr: 48210 * (1 - S.settings.creator_tip_share), note: `₹48,210 tipped; creators get ${Math.round(S.settings.creator_tip_share * 100)}%` },
+      ].map((x) => ({ ...x, inr: Math.round(x.inr) }));
+      let seed = 5; const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const total = sources.reduce((a, b) => a + b.inr, 0);
+      return { total_inr: total, sources, daily: Array.from({ length: 14 }, (_, i) => ({ d: new Date(t - (13 - i) * D).toISOString().slice(0, 10), n: Math.round(total / 30 * (0.7 + i * 0.03 + rr() * 0.25)) })) };
+    },
+    async campaigns() { return S.campaigns.map((c) => ({ ...c, ctr: c.impressions ? +(c.clicks / c.impressions * 100).toFixed(2) : 0, spent_inr: Math.round(c.impressions / 1000 * c.cpm_inr) })); },
+    async saveCampaign(id, v) { if (id) Object.assign(S.campaigns.find((c) => c.id === id), v); else S.campaigns.unshift({ id: Date.now(), impressions: 0, clicks: 0, status: 'active', surface: 'both', langs: [], cities: [], cta: 'Learn more', body: '', ...v }); log(id ? 'campaign_update' : 'campaign_create', id || 'new'); },
+    async comments() { return S.comments.filter((c) => c.open_reports); },
+    async commentAction(id, a) { const c = S.comments.find((x) => x.id === id); c.open_reports = 0; if (a !== 'keep') c.status = 'removed'; log('comment_' + a, id); },
     async settings() { return { ...S.settings }; },
     async saveSettings(v) { Object.assign(S.settings, v); log('settings_update', Object.keys(v).join(',')); return { ...S.settings }; },
     async audit() { return S.audit; },
@@ -83,6 +110,8 @@ function liveStore(url, token) {
   };
   const post = (p, body, method = 'POST') => req(p, { method, body: JSON.stringify(body) });
   return {
+    revenue: () => req('/revenue'), campaigns: () => req('/campaigns'), saveCampaign: (id, v) => (id ? post(`/campaigns/${id}`, v, 'PUT') : post('/campaigns', v)),
+    comments: () => req('/comments'), commentAction: (id, action) => post(`/comments/${id}`, { action }),
     stats: () => req('/stats'), reports: () => req('/reports'), stories: (all) => req('/stories' + (all ? '?filter=all' : '')), storyAction: (id, action) => post(`/stories/${id}`, { action }), reportAction: (id, action) => post(`/reports/${id}`, { action }),
     grievances: () => req('/grievances'), grievanceAction: (id, status, resolution) => post(`/grievances/${id}`, { status, resolution }),
     creators: (q) => req('/creators?q=' + encodeURIComponent(q || '')), creatorAction: (id, action) => post(`/creators/${id}`, { action }),
@@ -119,7 +148,7 @@ async function show(p) {
   refreshCounts();
 }
 async function refreshCounts() {
-  try { const s = await store.stats(); $('cntRep').textContent = s.open_reports || ''; $('cntStory').textContent = s.open_story_reports || ''; $('cntGrv').textContent = s.overdue_grievances ? s.overdue_grievances + ' late' : s.open_grievances || ''; } catch {}
+  try { const s = await store.stats(); $('cntRep').textContent = s.open_reports || ''; $('cntStory').textContent = (s.open_story_reports || 0) + (s.open_comment_reports || 0) || ''; $('cntGrv').textContent = s.overdue_grievances ? s.overdue_grievances + ' late' : s.open_grievances || ''; } catch {}
 }
 const ro = new ResizeObserver(() => drawDaily()); let dailyData = [];
 
@@ -162,6 +191,54 @@ const PAGES = {
       </div>`;
     ro.disconnect(); ro.observe($('daily')); drawDaily();
   },
+  async revenue() {
+    const r = await store.revenue(); dailyData = r.daily || [];
+    const max = Math.max(...r.sources.map((x) => x.inr), 1);
+    $('main').innerHTML = `<div><h1>${inr(r.total_inr)} earned in the last 30 days</h1><p class="muted">${conn ? 'Live data.' : 'Sample data.'} Subscriptions, boosts and tips are what customers paid, before store fees. Ads are an estimate; AdMob has the exact figure.</p></div>
+      <div class="grid2">
+        <div class="panel"><h3>Revenue per day, last 14 days (₹)</h3><div class="fig" id="daily"><svg></svg></div></div>
+        <div class="panel"><h3>Where the money comes from</h3><div class="hbars">${r.sources.map((x) => `<div class="hbar"><span>${esc(x.label.replace(/ \(.*\)/, ''))}</span><div class="track"><div style="width:${(x.inr / max) * 100}%"></div></div><b>${inr(x.inr)}</b></div>`).join('')}</div></div>
+      </div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Source</th><th class="num">30 days</th><th>How you get paid</th></tr></thead><tbody>
+        ${r.sources.map((x) => `<tr><td data-l="Source"><b>${esc(x.label)}</b></td><td data-l="30 days" class="num">${inr(x.inr)}</td><td data-l="Paid">${esc(x.note)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    ro.disconnect(); ro.observe($('daily')); drawDaily();
+  },
+  async campaigns(editId = null) {
+    const list = await store.campaigns(), ed = list.find((c) => c.id === editId) || null;
+    const active = list.filter((c) => c.status === 'active');
+    $('main').innerHTML = `<div><h1>${active.length} sponsored campaign${active.length === 1 ? '' : 's'} running</h1><p class="muted">Sell sponsored cards directly to brands. They appear in the reels and Stories feeds for free users, labelled "Sponsored". You invoice the brand for impressions × CPM; a campaign stops by itself when its budget is spent.</p></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Brand</th><th>Where</th><th class="num">Impressions</th><th class="num">CTR</th><th class="num">Spent / budget</th><th>Status</th><th></th></tr></thead><tbody>
+      ${list.map((c) => `<tr><td data-l="Brand"><b>${esc(c.brand)}</b><br><span class="muted">${esc(c.headline)}</span></td><td data-l="Where">${esc(c.surface)}${c.langs.length ? ' · ' + esc(c.langs.join(', ')) : ''}${c.cities.length ? ' · ' + esc(c.cities.join(', ')) : ''}</td>
+        <td data-l="Impressions" class="num">${(+c.impressions).toLocaleString('en-IN')}</td><td data-l="CTR" class="num">${c.ctr}%</td><td data-l="Spent" class="num">${inr(c.spent_inr)} / ${inr(c.budget_inr)}</td>
+        <td data-l="Status"><span class="tag ${c.status === 'active' ? 'green' : ''}">${esc(c.status)}</span></td>
+        <td><div class="actions"><button class="btn ghost" data-edit="${c.id}">Edit</button><button class="btn ghost" data-st="${c.status === 'active' ? 'paused' : 'active'}" data-id="${c.id}">${c.status === 'active' ? 'Pause' : 'Resume'}</button></div></td></tr>`).join('')}
+      </tbody></table></div>
+      <form class="panel form" id="campForm"><h3 style="grid-column:1/-1">${ed ? 'Edit ' + esc(ed.brand) : 'New campaign'}</h3>
+        <label><span>Brand</span><input name="brand" maxlength="60" required value="${esc(ed?.brand || '')}"></label>
+        <label><span>Headline</span><input name="headline" maxlength="90" required value="${esc(ed?.headline || '')}"></label>
+        <label><span>Short text</span><input name="body" maxlength="200" value="${esc(ed?.body || '')}"></label>
+        <label><span>Button text</span><input name="cta" maxlength="24" value="${esc(ed?.cta || 'Learn more')}"></label>
+        <label><span>Link (https://)</span><input name="url" type="url" required value="${esc(ed?.url || '')}"></label>
+        <label><span>Show in</span><select name="surface">${['both', 'reels', 'stories'].map((x) => `<option ${ed?.surface === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label><span>Languages (codes, comma separated; empty = all)</span><input name="langs" value="${esc((ed?.langs || []).join(', '))}" placeholder="hi, mr, ta"></label>
+        <label><span>Cities (comma separated; empty = all)</span><input name="cities" value="${esc((ed?.cities || []).join(', '))}" placeholder="Pune, Mumbai"></label>
+        <label><span>CPM: ₹ per 1,000 views</span><input name="cpm_inr" type="number" min="1" step="any" required value="${esc(ed?.cpm_inr ?? 120)}"></label>
+        <label><span>Budget (₹)</span><input name="budget_inr" type="number" min="1" step="any" required value="${esc(ed?.budget_inr ?? 25000)}"></label>
+        <div style="grid-column:1/-1" class="actions"><button class="btn">${ed ? 'Save changes' : 'Create campaign'}</button>${ed ? '<button class="btn ghost" type="button" id="campCancel">Cancel</button>' : ''}</div></form>`;
+    const split = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
+    $('campForm').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target.elements;
+      const v = { brand: f.brand.value.trim(), headline: f.headline.value.trim(), body: f.body.value.trim(), cta: f.cta.value.trim() || 'Learn more', url: f.url.value.trim(), surface: f.surface.value, langs: split(f.langs.value), cities: split(f.cities.value), cpm_inr: +f.cpm_inr.value, budget_inr: +f.budget_inr.value };
+      try { await store.saveCampaign(ed?.id, v); toast(ed ? 'Saved' : 'Campaign created'); PAGES.campaigns(); } catch (err) { toast(err.message); }
+    };
+    if ($('campCancel')) $('campCancel').onclick = () => PAGES.campaigns();
+    $('main').onclick = async (e) => {
+      const ebtn = e.target.closest('[data-edit]'); if (ebtn) { PAGES.campaigns(+ebtn.dataset.edit); return; }
+      const b = e.target.closest('[data-st]'); if (!b) return;
+      try { await store.saveCampaign(+b.dataset.id, { status: b.dataset.st }); toast(b.dataset.st === 'active' ? 'Resumed' : 'Paused'); PAGES.campaigns(); } catch (err) { toast(err.message); }
+    };
+  },
   async moderation() {
     const list = await store.reports();
     $('main').innerHTML = `<div><h1>${list.length ? `${list.length} reports to review` : 'Moderation queue is clear'}</h1><p class="muted">Child safety first, then intimate imagery and impersonation (24-hour removal rule). Every action is logged.</p></div>
@@ -177,8 +254,12 @@ const PAGES = {
       ${list.length ? `<div class="items">${list.map((x) => `<div class="item"><div>${x.open_reports ? `<span class="tag ${/child_safety|nudity|impersonation/.test(x.reasons) ? 'red' : ''}">${esc(String(x.reasons).split(',').map((r) => REASON[r] || r).join(', '))} · ${x.open_reports} report${x.open_reports === 1 ? '' : 's'}</span> ` : ''}${x.status !== 'live' ? `<span class="tag red">${esc(x.status)}</span> ` : ''}<b>${esc(x.title)}</b>
         <p class="muted">@${esc(x.handle)}${x.user_status === 'banned' ? ' (banned)' : ''} · ${esc(x.topic)} · ${ago(x.created_at)}</p><p>${esc(x.excerpt)}</p></div>
         <div class="actions">${x.status === 'live' && !x.open_reports ? `<button class="btn" data-sa="remove" data-id="${x.id}">Remove</button>` : `<button class="btn ghost" data-sa="keep" data-id="${x.id}">${x.status === 'live' ? 'Keep' : 'Restore'}</button><button class="btn" data-sa="remove" data-id="${x.id}">Remove</button><button class="btn danger" data-sa="remove_and_ban" data-id="${x.id}">Remove and ban</button>`}</div></div>`).join('')}</div>` : '<div class="empty">Nothing waiting. Reported stories appear here.</div>'}`;
+    const cm = await store.comments();
+    $('main').insertAdjacentHTML('beforeend', `<div style="margin-top:8px"><h2>${cm.length ? `${cm.length} reported comment${cm.length === 1 ? '' : 's'}` : 'No reported comments'}</h2></div>
+      ${cm.length ? `<div class="items">${cm.map((c) => `<div class="item"><div><span class="tag">${esc(String(c.reasons).split(',').map((r) => REASON[r] || r).join(', '))} · ${c.open_reports} report${c.open_reports === 1 ? '' : 's'}</span> <b>@${esc(c.handle)}</b> <span class="muted">on “${esc(c.story_title)}” · ${ago(c.created_at)}</span><p>${esc(c.body)}</p></div>
+        <div class="actions"><button class="btn ghost" data-ca="keep" data-id="${c.id}">Keep</button><button class="btn" data-ca="remove" data-id="${c.id}">Remove</button><button class="btn danger" data-ca="remove_and_ban" data-id="${c.id}">Remove and ban</button></div></div>`).join('')}</div>` : ''}`);
     $('stToggle').onclick = () => PAGES.stories(!all);
-    $('main').onclick = async (e) => { const b = e.target.closest('[data-sa]'); if (!b) return; try { await store.storyAction(+b.dataset.id, b.dataset.sa); toast('Done: ' + b.dataset.sa.replace(/_/g, ' ')); PAGES.stories(all); refreshCounts(); } catch (err) { toast(err.message); } };
+    $('main').onclick = async (e) => { const c = e.target.closest('[data-ca]'); if (c) { try { await store.commentAction(+c.dataset.id, c.dataset.ca); toast('Done'); PAGES.stories(all); refreshCounts(); } catch (err) { toast(err.message); } return; } const b = e.target.closest('[data-sa]'); if (!b) return; try { await store.storyAction(+b.dataset.id, b.dataset.sa); toast('Done: ' + b.dataset.sa.replace(/_/g, ' ')); PAGES.stories(all); refreshCounts(); } catch (err) { toast(err.message); } };
   },
   async grievances() {
     const list = await store.grievances(), open = list.filter((g) => !['resolved', 'rejected'].includes(g.status));
@@ -223,8 +304,11 @@ const PAGES = {
     const s = await store.settings();
     const F = [['price_monthly_inr', 'Pro monthly price (₹)', 'number'], ['price_yearly_inr', 'Pro yearly price (₹)', 'number'], ['trial_days', 'Free trial (days)', 'number'], ['free_extra_caption_tracks', 'Free extra caption languages', 'number'],
       ['max_reel_seconds', 'Maximum reel length (s)', 'number'], ['min_age', 'Minimum age', 'number'], ['feed_mix_local_pct', 'Nearby boost in feed (%)', 'number'], ['creator_tip_share', 'Creator share of tips (0–1)', 'number'],
-      ['tips_enabled', 'Tips switched on', 'checkbox'], ['data_saver_default', 'Data saver on by default', 'checkbox']];
-    $('main').innerHTML = `<div><h1>Pricing and rules</h1><p class="muted">Changes apply in the app on next launch. Store prices must also be changed in Google Play Console and App Store Connect.</p></div>
+      ['tips_enabled', 'Tips switched on', 'checkbox'], ['data_saver_default', 'Data saver on by default', 'checkbox'],
+      ['ads_enabled', 'AdMob ads for free users', 'checkbox'], ['ad_every_n_reels', 'Full-screen ad after every N reels', 'number'], ['rewarded_export', 'Offer "watch an ad" for a watermark-free export', 'checkbox'],
+      ['admob_ecpm_inr', 'AdMob eCPM for estimates (₹)', 'number'], ['sponsored_every_n', 'Sponsored card after every N posts (0 = off)', 'number'],
+      ['boost_1d_inr', '1-day boost price shown (₹)', 'number'], ['boost_7d_inr', '7-day boost price shown (₹)', 'number'], ['premium_preview_pct', 'Pro-only stories: free preview (%)', 'number']];
+    $('main').innerHTML = `<div><h1>Pricing, ads and rules</h1><p class="muted">Changes apply in the app on next launch. Store prices (Pro, boosts, tips) must also be set in Google Play Console and App Store Connect; the boost prices here are what the app displays.</p></div>
       <form class="panel form" id="setForm">${F.map(([k, l, t]) => `<label><span>${l}</span>${t === 'checkbox' ? `<input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''}>` : `<input name="${k}" type="number" step="any" value="${esc(s[k])}">`}</label>`).join('')}
       <div style="grid-column:1/-1"><button class="btn">Save changes</button></div></form>`;
     $('setForm').onsubmit = async (e) => {

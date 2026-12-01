@@ -109,3 +109,57 @@ test('full creator flow: login, profile, captions, post, feed, report, admin', a
   const del = await j('/me', { method: 'DELETE', token });
   assert.equal(del.body.deleted, true);
 });
+
+test('story likes, comments, premium lock, sponsored posts, boosts and revenue', async () => {
+  const login = async (phone, handle) => {
+    const o = await j('/auth/otp/request', { method: 'POST', body: { phone } });
+    const t = (await j('/auth/otp/verify', { method: 'POST', body: { phone, code: o.body.dev_code } })).body.token;
+    await j('/me', { method: 'PUT', token: t, body: { handle, birth_year: 1995 } });
+    return t;
+  };
+  const writer = await login('+919811111111', 'writer.one'), reader = await login('+919822222222', 'reader.one');
+  const body = 'Word '.repeat(300).trim();
+  const st = (await j('/stories', { method: 'POST', token: writer, body: { title: 'Premium guide', topic: 'How-to', theme: 'night', body, premium: true } })).body;
+  assert.equal(st.premium, true); assert.equal(st.locked, false); // the author always sees it all
+  const asReader = (await j('/stories', { token: reader })).body.items.find((x) => x.id === st.id);
+  assert.equal(asReader.locked, true); assert.ok(asReader.body.length < body.length / 2);
+  // likes
+  assert.equal((await j(`/stories/${st.id}/like`, { method: 'POST', token: reader })).body.likes, 1);
+  assert.equal((await j(`/stories/${st.id}/like`, { method: 'POST', token: reader })).body.likes, 1); // idempotent
+  assert.equal((await j('/stories', { token: reader })).body.items.find((x) => x.id === st.id).liked, true);
+  assert.equal((await j(`/stories/${st.id}/like`, { method: 'DELETE', token: reader })).body.likes, 0);
+  // comments
+  assert.equal((await j(`/stories/${st.id}/comments`, { method: 'POST', token: reader, body: { body: '' } })).status, 400);
+  const c1 = (await j(`/stories/${st.id}/comments`, { method: 'POST', token: reader, body: { body: 'Very useful, thank you!' } })).body;
+  const list = (await j(`/stories/${st.id}/comments`, { token: writer })).body.items;
+  assert.equal(list[0].handle, 'reader.one'); assert.equal(list[0].can_delete, true); // the author can remove comments
+  assert.equal((await j('/stories', { token: reader })).body.items.find((x) => x.id === st.id).comments, 1);
+  await j(`/comments/${c1.id}/report`, { method: 'POST', body: { reason: 'spam' } });
+  assert.equal((await j('/admin/comments', { token: 'test-admin' })).body[0].id, c1.id);
+  await j(`/admin/comments/${c1.id}`, { method: 'POST', token: 'test-admin', body: { action: 'remove' } });
+  assert.equal((await j(`/stories/${st.id}/comments`)).body.items.length, 0);
+  // sponsored campaign
+  assert.equal((await j('/admin/campaigns', { method: 'POST', token: 'test-admin', body: { brand: 'Chai Co', headline: 'x', url: 'http://bad', cpm_inr: 120, budget_inr: 5000 } })).status, 400);
+  const camp = (await j('/admin/campaigns', { method: 'POST', token: 'test-admin', body: { brand: 'Chai Co', headline: 'Monsoon masala chai', url: 'https://chai.example', cpm_inr: 120, budget_inr: 5000, langs: ['hi'], surface: 'both' } })).body;
+  assert.equal((await j('/sponsored?surface=reels&lang=ta')).body.item, null); // language targeting
+  const sp = (await j('/sponsored?surface=stories&lang=hi')).body.item;
+  assert.equal(sp.brand, 'Chai Co');
+  for (let i = 0; i < 4; i++) await j(`/sponsored/${sp.id}/event`, { method: 'POST', body: { type: 'impression' } });
+  await j(`/sponsored/${sp.id}/event`, { method: 'POST', body: { type: 'click' } });
+  const cs = (await j('/admin/campaigns', { token: 'test-admin' })).body[0];
+  assert.equal(cs.impressions, 4); assert.equal(cs.clicks, 1); assert.equal(cs.ctr, 25);
+  await j(`/admin/campaigns/${camp.id}`, { method: 'PUT', token: 'test-admin', body: { status: 'paused' } });
+  assert.equal((await j('/sponsored?surface=stories&lang=hi')).body.item, null);
+  // boosts
+  assert.equal((await j('/boosts', { method: 'POST', token: reader, body: { target_type: 'story', target_id: st.id, product: 'boost_1d', transaction_id: 'GPA.1' } })).status, 403); // not your post
+  assert.equal((await j('/boosts', { method: 'POST', token: writer, body: { target_type: 'story', target_id: st.id, product: 'boost_7d', transaction_id: 'GPA.2' } })).status, 201);
+  assert.equal((await j('/boosts', { method: 'POST', token: writer, body: { target_type: 'story', target_id: st.id, product: 'boost_1d', transaction_id: 'GPA.2' } })).status, 400); // reused purchase
+  assert.equal((await j('/stories', { token: reader })).body.items[0].promoted, true);
+  // ads + revenue
+  await j('/ads/event', { method: 'POST', body: { type: 'interstitial' } });
+  const rev = (await j('/admin/revenue', { token: 'test-admin' })).body;
+  assert.equal(rev.sources.find((x) => x.id === 'boosts').inr, 249);
+  assert.ok(rev.total_inr >= 249); assert.equal(rev.daily.length, 14);
+  const cfg = (await j('/config')).body.monetization;
+  assert.equal(cfg.ad_every_n_reels, 8);
+});

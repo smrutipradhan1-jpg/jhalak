@@ -31,6 +31,17 @@ export const billing = {
     try { fromInfo((await Purchases.purchasePackage({ aPackage: pkgs[plan] })).customerInfo); return pro; }
     catch (e) { if (e?.userCancelled || e?.code === '1') return false; throw e; }
   },
+  // One-time purchases: boosts (jhalak_boost_1d / jhalak_boost_7d) and tips (jhalak_tip_21 / 51 / 101 / 251).
+  // Returns the store transaction id, which the server records so a purchase can't be reused.
+  async buyConsumable(productId) {
+    if (this.demo) return 'demo-' + Date.now();
+    const { products } = await Purchases.getProducts({ productIdentifiers: [productId], type: 'NON_SUBSCRIPTION' });
+    if (!products?.length) throw new Error('This item is not available yet. Check your connection.');
+    try {
+      const r = await Purchases.purchaseStoreProduct({ product: products[0] });
+      return r.transaction?.transactionIdentifier || r.productIdentifier + '-' + Date.now();
+    } catch (e) { if (e?.userCancelled || e?.code === '1') return null; throw e; }
+  },
   async restore() { if (this.demo) return demoPro(); fromInfo((await Purchases.restorePurchases()).customerInfo); return pro; },
   resetDemo() { demoMem = false; try { localStorage.removeItem('jhalak-pro'); } catch {} emit(); },
 };

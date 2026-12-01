@@ -8,7 +8,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
-        versionName = System.getenv("VERSION_NAME") ?: "1.1.0"
+        versionName = System.getenv("VERSION_NAME") ?: "1.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -17,7 +17,15 @@ android {
         }
     }
     // Release signing comes from environment variables (set as CI secrets), never from files in git.
+    // TESTING-ONLY signing key (committed on purpose) so every test APK has the same signature
+    // and installs as an update. Never use it for the Play Store: release builds use your own key.
     signingConfigs {
+        testing {
+            storeFile file("../testing-only.keystore")
+            storePassword "android"
+            keyAlias "testing"
+            keyPassword "android"
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
@@ -28,6 +36,9 @@ android {
         }
     }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.testing
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) signingConfig signingConfigs.release
             minifyEnabled false

@@ -17,6 +17,8 @@ An India-first short-video app. Creators caption, edit and post reels in all **2
 
 - **Creator Stories (1.1):** a long-form writing feed with topic labels, reading time, five cover themes, a reading view, saving, following and reporting. Stories are stored on the server and moderated in the owner console's **Stories** page; in demo mode they stay on the phone. See [docs/CREATOR_STORIES.md](docs/CREATOR_STORIES.md).
 
+- **Monetisation (1.2):** Pro subscription with Pro-only stories, AdMob ads (full-screen and rewarded), direct-sold Sponsored posts, paid Boosts and creator tips, all managed from the console's **Revenue** and **Sponsored** pages. See [docs/MONETIZATION.md](docs/MONETIZATION.md).
+
 1. **All 22 scheduled languages + English + Hinglish**: captions, interface choice and feed filters. Urdu, Kashmiri and Sindhi are right-to-left, and Ol Chiki (Santali) and Meetei Mayek (Manipuri) are supported.
 2. **Bhasha Bridge**: one tap adds caption tracks in other languages. Viewers automatically see a reel from another state with captions in their language, and can tap to see the original. The feed ranks translated reels instead of hiding them.
 3. **Smart Cut**: finds long pauses and filler words ("umm", "matlab", "basically"…) from the transcript and removes them in one tap.

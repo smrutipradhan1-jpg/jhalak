@@ -64,6 +64,8 @@ export function createApp(db) {
       flags: { tips_enabled: s.tips_enabled, data_saver_default: s.data_saver_default },
       languages: LANGUAGES.filter((l) => !off.has(l.code)).map((l) => pick(l, ['code', 'name', 'native', 'script', 'rtl'])),
       report_reasons: REPORT_REASONS,
+      monetization: { ads_enabled: s.ads_enabled, ad_every_n_reels: s.ad_every_n_reels, rewarded_export: s.rewarded_export, sponsored_every_n: s.sponsored_every_n,
+        boost_1d_inr: s.boost_1d_inr, boost_7d_inr: s.boost_7d_inr, premium_preview_pct: s.premium_preview_pct },
     });
   });
 
@@ -134,12 +136,13 @@ export function createApp(db) {
       const engagement = (r.likes + 5) / (r.views + 50); // prior gives new reels a fair first chance
       const speaks = !langs.length || langs.includes(r.lang) ? 1 : langs.some((l) => caps[l]) ? 0.8 : 0.25; // translated captions keep a reel watchable
       const local = city && r.city === city ? 1 + s.feed_mix_local_pct / 100 : 1;
-      return { r, caps, score: engagement * speaks * local / Math.pow(ageH + 2, 1.2) };
+      const boost = activeBoost('reel', r.id) ? 3 : 1;
+      return { r, caps, score: engagement * speaks * local * boost / Math.pow(ageH + 2, 1.2) };
     }).sort((a, b) => b.score - a.score).slice(offset, offset + limit);
     res.json({
       items: scored.map(({ r, caps }) => ({
         id: r.id, user_id: r.user_id, handle: r.handle, verified: !!r.verified, lang: r.lang, city: r.city, scene: r.scene,
-        description: r.description, audio: r.audio, likes: r.likes, video_url: mediaUrl(r.media_key), videos: renditions(r),
+        description: r.description, audio: r.audio, likes: r.likes, promoted: activeBoost('reel', r.id), video_url: mediaUrl(r.media_key), videos: renditions(r),
         captions: caps, caption_langs: Object.keys(caps), duration: r.duration,
         liked: req.userId ? !!db.prepare('SELECT 1 FROM likes WHERE user_id = ? AND reel_id = ?').get(req.userId, r.id) : false,
       })),
@@ -175,8 +178,14 @@ export function createApp(db) {
   });
   // Blocking (required by app store policy for user-generated content).
   /* ---------- creator stories (long-form) ---------- */
+  const isPro = (uid) => !!uid && (db.prepare('SELECT pro_until FROM users WHERE id = ?').get(uid)?.pro_until || 0) > now();
+  const activeBoost = (type, id) => !!db.prepare('SELECT 1 FROM boosts WHERE target_type = ? AND target_id = ? AND starts_at <= ? AND ends_at > ?').get(type, id, now(), now());
+  // Pro-only stories: free readers get the first part only. Enforced here, not in the app.
+  const lockBody = (body) => { const pct = getSettings(db).premium_preview_pct / 100, cut = body.slice(0, Math.max(120, Math.floor(body.length * pct))); return cut.slice(0, cut.lastIndexOf(' ') > 80 ? cut.lastIndexOf(' ') : cut.length) + '…'; };
   const storyOut = (r, uid) => ({
-    id: r.id, title: r.title, topic: r.topic, theme: r.theme, body: r.body, likes: r.likes, created_at: r.created_at,
+    ...(() => { const locked = !!r.premium && uid !== r.user_id && !isPro(uid); return { premium: !!r.premium, locked, body: locked ? lockBody(r.body) : r.body }; })(),
+    id: r.id, title: r.title, topic: r.topic, theme: r.theme, likes: r.likes, comments: r.comments || 0, created_at: r.created_at, promoted: activeBoost('story', r.id),
+    liked: uid ? !!db.prepare('SELECT 1 FROM story_likes WHERE user_id = ? AND story_id = ?').get(uid, r.id) : false,
     read: Math.max(1, Math.ceil(r.body.trim().split(/\s+/).length / 190)), author: r.handle, author_id: r.user_id, city: r.city || '', verified: !!r.verified,
     saved: uid ? !!db.prepare('SELECT 1 FROM story_saves WHERE user_id = ? AND story_id = ?').get(uid, r.id) : false,
     following: uid ? !!db.prepare('SELECT 1 FROM follows WHERE user_id = ? AND writer_id = ?').get(uid, r.user_id) : false,
@@ -188,7 +197,7 @@ export function createApp(db) {
     if (req.query.following === '1' && uid) { where.push('s.user_id IN (SELECT writer_id FROM follows WHERE user_id = ?)'); args.push(uid); }
     if (req.query.saved === '1' && uid) { where.push('s.id IN (SELECT story_id FROM story_saves WHERE user_id = ?)'); args.push(uid); }
     const rows = db.prepare(`SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE ${where.join(' AND ')}
-      ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+      ORDER BY EXISTS(SELECT 1 FROM boosts b WHERE b.target_type = 'story' AND b.target_id = s.id AND b.starts_at <= ? AND b.ends_at > ?) DESC, s.created_at DESC LIMIT ? OFFSET ?`).all(...args, now(), now(), limit, offset);
     res.json({ items: rows.map((r) => storyOut(r, uid)), next_offset: offset + rows.length });
   });
   app.post('/stories', requireUser, (req, res) => {
@@ -199,7 +208,7 @@ export function createApp(db) {
     if (body.length < 40 || body.length > 12000) throw bad('Story: 40–12,000 characters');
     if (!STORY_TOPICS.includes(req.body.topic)) throw bad('Pick a topic');
     if (!STORY_THEMES.includes(req.body.theme)) throw bad('Pick a cover');
-    const id = db.prepare('INSERT INTO stories (user_id, title, topic, theme, body, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(req.userId, title, req.body.topic, req.body.theme, body, now()).lastInsertRowid;
+    const id = db.prepare('INSERT INTO stories (user_id, title, topic, theme, body, premium, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(req.userId, title, req.body.topic, req.body.theme, body, req.body.premium ? 1 : 0, now()).lastInsertRowid;
     res.status(201).json(storyOut(db.prepare('SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE s.id = ?').get(id), req.userId));
   });
   app.delete('/stories/:id', requireUser, (req, res) => {
@@ -207,6 +216,89 @@ export function createApp(db) {
     if (!r.changes) throw bad('Not your story', 404);
     res.json({ deleted: true });
   });
+  app.post('/stories/:id/like', requireUser, (req, res) => {
+    const r = db.prepare('INSERT OR IGNORE INTO story_likes (user_id, story_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now());
+    if (r.changes) db.prepare('UPDATE stories SET likes = likes + 1 WHERE id = ?').run(+req.params.id);
+    res.json({ liked: true, likes: db.prepare('SELECT likes FROM stories WHERE id = ?').get(+req.params.id)?.likes ?? 0 });
+  });
+  app.delete('/stories/:id/like', requireUser, (req, res) => {
+    const r = db.prepare('DELETE FROM story_likes WHERE user_id = ? AND story_id = ?').run(req.userId, +req.params.id);
+    if (r.changes) db.prepare('UPDATE stories SET likes = MAX(0, likes - 1) WHERE id = ?').run(+req.params.id);
+    res.json({ liked: false, likes: db.prepare('SELECT likes FROM stories WHERE id = ?').get(+req.params.id)?.likes ?? 0 });
+  });
+  app.get('/stories/:id/comments', optionalUser, (req, res) => {
+    const uid = req.userId || 0, story = db.prepare('SELECT user_id FROM stories WHERE id = ?').get(+req.params.id);
+    if (!story) throw bad('Story not found', 404);
+    const rows = db.prepare(`SELECT c.id, c.body, c.created_at, c.user_id, u.handle FROM story_comments c JOIN users u ON u.id = c.user_id
+      WHERE c.story_id = ? AND c.status = 'live' AND u.status = 'active' AND c.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?) ORDER BY c.created_at LIMIT 200`).all(+req.params.id, uid);
+    res.json({ items: rows.map((c) => ({ ...c, can_delete: uid === c.user_id || uid === story.user_id })) });
+  });
+  app.post('/stories/:id/comments', requireUser, (req, res) => {
+    const u = db.prepare('SELECT handle FROM users WHERE id = ?').get(req.userId);
+    if (!u.handle) throw bad('Pick a handle before commenting');
+    const body = String(req.body.body || '').trim();
+    if (body.length < 1 || body.length > 500) throw bad('Comment: 1–500 characters');
+    const st = db.prepare("SELECT 1 FROM stories WHERE id = ? AND status = 'live'").get(+req.params.id);
+    if (!st) throw bad('Story not found', 404);
+    const recent = db.prepare('SELECT COUNT(*) n FROM story_comments WHERE user_id = ? AND created_at > ?').get(req.userId, now() - 60e3).n;
+    if (recent >= 5) throw bad('You are commenting too fast. Try again in a minute.', 429);
+    const id = db.prepare('INSERT INTO story_comments (story_id, user_id, body, created_at) VALUES (?, ?, ?, ?)').run(+req.params.id, req.userId, body, now()).lastInsertRowid;
+    db.prepare('UPDATE stories SET comments = comments + 1 WHERE id = ?').run(+req.params.id);
+    res.status(201).json({ id, body, handle: u.handle, created_at: now(), user_id: req.userId, can_delete: true });
+  });
+  app.delete('/comments/:id', requireUser, (req, res) => {
+    const c = db.prepare('SELECT c.*, s.user_id author FROM story_comments c JOIN stories s ON s.id = c.story_id WHERE c.id = ?').get(+req.params.id);
+    if (!c || (c.user_id !== req.userId && c.author !== req.userId)) throw bad('Not allowed', 403);
+    if (c.status === 'live') db.prepare('UPDATE stories SET comments = MAX(0, comments - 1) WHERE id = ?').run(c.story_id);
+    db.prepare("UPDATE story_comments SET status = 'deleted' WHERE id = ?").run(c.id);
+    res.json({ deleted: true });
+  });
+  app.post('/comments/:id/report', optionalUser, (req, res) => {
+    const reason = String(req.body.reason || '');
+    if (!REPORT_REASONS.includes(reason)) throw bad('Pick a reason');
+    if (!db.prepare('SELECT 1 FROM story_comments WHERE id = ?').get(+req.params.id)) throw bad('Comment not found', 404);
+    db.prepare('INSERT INTO comment_reports (comment_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?)').run(+req.params.id, req.userId || null, reason, now());
+    res.status(201).json({ ok: true });
+  });
+
+  /* ---------- monetisation: sponsored posts, boosts, ad stats ---------- */
+  const day = () => new Date().toISOString().slice(0, 10);
+  const spend = (id) => { const c = db.prepare('SELECT cpm_inr FROM campaigns WHERE id = ?').get(id); const n = db.prepare('SELECT COALESCE(SUM(impressions),0) n FROM campaign_stats WHERE campaign_id = ?').get(id).n; return (n / 1000) * (c?.cpm_inr || 0); };
+  app.get('/sponsored', (req, res) => {
+    const surface = req.query.surface === 'stories' ? 'stories' : 'reels', lang = String(req.query.lang || ''), city = String(req.query.city || '').toLowerCase(), t = now();
+    const list = db.prepare("SELECT * FROM campaigns WHERE status = 'active' AND (surface = 'both' OR surface = ?) AND (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?)").all(surface, t, t)
+      .filter((c) => { const L = JSON.parse(c.langs), C = JSON.parse(c.cities).map((x) => x.toLowerCase()); return (!L.length || L.includes(lang)) && (!C.length || C.includes(city)) && spend(c.id) < c.budget_inr; });
+    if (!list.length) return res.json({ item: null });
+    const c = list[Math.floor(Math.random() * list.length)];
+    res.json({ item: pick(c, ['id', 'brand', 'headline', 'body', 'cta', 'url']) });
+  });
+  app.post('/sponsored/:id/event', (req, res) => {
+    const col = req.body.type === 'click' ? 'clicks' : 'impressions';
+    if (!db.prepare('SELECT 1 FROM campaigns WHERE id = ?').get(+req.params.id)) throw bad('Not found', 404);
+    db.prepare(`INSERT INTO campaign_stats (campaign_id, day, ${col}) VALUES (?, ?, 1) ON CONFLICT(campaign_id, day) DO UPDATE SET ${col} = ${col} + 1`).run(+req.params.id, day());
+    res.json({ ok: true });
+  });
+  const BOOSTS = { boost_1d: { days: 1, key: 'boost_1d_inr' }, boost_7d: { days: 7, key: 'boost_7d_inr' } };
+  // Called by the app after a successful store purchase of jhalak_boost_1d / jhalak_boost_7d.
+  app.post('/boosts', requireUser, (req, res) => {
+    const { target_type, target_id, product, transaction_id } = req.body, b = BOOSTS[product];
+    if (!b) throw bad('Unknown boost');
+    if (!['reel', 'story'].includes(target_type)) throw bad('Boost a reel or a story');
+    const owner = db.prepare(`SELECT user_id FROM ${target_type === 'reel' ? 'reels' : 'stories'} WHERE id = ? AND status = 'live'`).get(+target_id);
+    if (!owner || owner.user_id !== req.userId) throw bad('You can only boost your own posts', 403);
+    if (!transaction_id || String(transaction_id).length > 200) throw bad('Missing store transaction');
+    const t = now(), price = getSettings(db)[b.key];
+    try { db.prepare('INSERT INTO boosts (user_id, target_type, target_id, product, price_inr, transaction_id, starts_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(req.userId, target_type, +target_id, product, price, String(transaction_id), t, t + b.days * 864e5); }
+    catch (e) { if (String(e.message).includes('UNIQUE')) throw bad('This purchase was already used'); throw e; }
+    res.status(201).json({ ends_at: t + b.days * 864e5 });
+  });
+  app.post('/ads/event', (req, res) => {
+    const type = ['interstitial', 'rewarded'].includes(req.body.type) ? req.body.type : null;
+    if (!type) throw bad('type: interstitial | rewarded');
+    db.prepare('INSERT INTO ad_stats (day, type, n) VALUES (?, ?, 1) ON CONFLICT(day, type) DO UPDATE SET n = n + 1').run(day(), type);
+    res.json({ ok: true });
+  });
+
   app.post('/stories/:id/save', requireUser, (req, res) => { db.prepare('INSERT OR IGNORE INTO story_saves (user_id, story_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now()); res.json({ saved: true }); });
   app.delete('/stories/:id/save', requireUser, (req, res) => { db.prepare('DELETE FROM story_saves WHERE user_id = ? AND story_id = ?').run(req.userId, +req.params.id); res.json({ saved: false }); });
   app.post('/users/:id/follow', requireUser, (req, res) => {
@@ -284,7 +376,8 @@ export function createApp(db) {
     const amt = Math.round(+req.body.amount_inr);
     if (!(amt >= 10 && amt <= 5000)) throw bad('Tip between ₹10 and ₹5,000');
     // In production: create a payment with your UPI gateway (Razorpay/Cashfree/PhonePe PG) and record it on its webhook.
-    const id = db.prepare('INSERT INTO tips (from_user, to_user, amount_inr, upi_ref, created_at) VALUES (?, ?, ?, ?, ?)').run(req.userId, +req.body.to_user, amt, 'pending', now()).lastInsertRowid;
+    const target = /^(reel|story):\d+$/.test(String(req.body.target || '')) ? req.body.target : '';
+    const id = db.prepare('INSERT INTO tips (from_user, to_user, amount_inr, upi_ref, target, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(req.userId, +req.body.to_user, amt, String(req.body.transaction_id || 'pending').slice(0, 200), target, now()).lastInsertRowid;
     res.status(201).json({ id, status: 'pending', creator_share: s.creator_tip_share });
   });
 
@@ -314,6 +407,7 @@ export function createApp(db) {
       open_reports: c("SELECT COUNT(*) n FROM reports WHERE status = 'open'"),
       stories_live: c("SELECT COUNT(*) n FROM stories WHERE status = 'live'"), stories_24h: c('SELECT COUNT(*) n FROM stories WHERE created_at > ?', day),
       open_story_reports: c("SELECT COUNT(DISTINCT story_id) n FROM story_reports WHERE status = 'open'"),
+      open_comment_reports: c("SELECT COUNT(DISTINCT comment_id) n FROM comment_reports WHERE status = 'open'"),
       open_grievances: c("SELECT COUNT(*) n FROM grievances WHERE status NOT IN ('resolved','rejected')"),
       overdue_grievances: overdue().length,
       revenue_30d_inr: db.prepare("SELECT COALESCE(SUM(price_inr),0) n FROM subscriptions WHERE created_at > ? AND event IN ('INITIAL_PURCHASE','RENEWAL')").get(t - 30 * D).n,
@@ -347,6 +441,88 @@ export function createApp(db) {
     if (action === 'remove_and_ban') db.prepare("UPDATE users SET status = 'banned' WHERE id = ?").run(st.user_id);
     audit(req.admin, 'story_' + action, st.id);
     res.json({ ok: true });
+  });
+  admin.get('/comments', (_req, res) => {
+    res.json(db.prepare(`SELECT c.id, c.body, c.status, c.created_at, c.user_id, u.handle, s.title story_title,
+      COUNT(r.id) open_reports, GROUP_CONCAT(DISTINCT r.reason) reasons
+      FROM comment_reports r JOIN story_comments c ON c.id = r.comment_id JOIN users u ON u.id = c.user_id JOIN stories s ON s.id = c.story_id
+      WHERE r.status = 'open' GROUP BY c.id ORDER BY open_reports DESC, c.created_at DESC LIMIT 200`).all());
+  });
+  admin.post('/comments/:id', (req, res) => {
+    const action = req.body.action;
+    if (!['keep', 'remove', 'remove_and_ban'].includes(action)) throw bad('action: keep | remove | remove_and_ban');
+    const c = db.prepare('SELECT * FROM story_comments WHERE id = ?').get(+req.params.id);
+    if (!c) throw bad('Not found', 404);
+    db.prepare("UPDATE comment_reports SET status = 'closed', handled_at = ? WHERE comment_id = ? AND status = 'open'").run(now(), c.id);
+    if (action !== 'keep' && c.status === 'live') { db.prepare("UPDATE story_comments SET status = 'removed' WHERE id = ?").run(c.id); db.prepare('UPDATE stories SET comments = MAX(0, comments - 1) WHERE id = ?').run(c.story_id); }
+    if (action === 'remove_and_ban') db.prepare("UPDATE users SET status = 'banned' WHERE id = ?").run(c.user_id);
+    audit(req.admin, 'comment_' + action, c.id);
+    res.json({ ok: true });
+  });
+
+  // Sponsored posts sold directly to brands (you invoice them; this tracks delivery).
+  const campaignOut = (c) => {
+    const st = db.prepare('SELECT COALESCE(SUM(impressions),0) imp, COALESCE(SUM(clicks),0) clk FROM campaign_stats WHERE campaign_id = ?').get(c.id);
+    return { ...c, langs: JSON.parse(c.langs), cities: JSON.parse(c.cities), impressions: st.imp, clicks: st.clk, ctr: st.imp ? +(st.clk / st.imp * 100).toFixed(2) : 0, spent_inr: Math.round(st.imp / 1000 * c.cpm_inr) };
+  };
+  const campaignInput = (b, partial) => {
+    const out = {};
+    const str = (k, max, req) => { if (b[k] === undefined) { if (req && !partial) throw bad(`${k} is required`); return; } const v = String(b[k]).trim(); if ((req && !v) || v.length > max) throw bad(`${k}: 1–${max} characters`); out[k] = v; };
+    str('brand', 60, true); str('headline', 90, true); str('body', 200); str('cta', 24);
+    if (b.url !== undefined || !partial) { if (!/^https:\/\/[^\s]{4,300}$/.test(String(b.url || ''))) throw bad('url must start with https://'); out.url = b.url; }
+    if (b.surface !== undefined) { if (!['reels', 'stories', 'both'].includes(b.surface)) throw bad('surface: reels | stories | both'); out.surface = b.surface; }
+    for (const k of ['langs', 'cities']) if (b[k] !== undefined) { if (!Array.isArray(b[k]) || b[k].length > 40) throw bad(`${k} must be a list`); out[k] = JSON.stringify(b[k].map((x) => String(x).slice(0, 40))); }
+    if (k_num(b.cpm_inr, partial)) { if (!(+b.cpm_inr > 0 && +b.cpm_inr < 10000)) throw bad('cpm_inr must be ₹1–9,999'); out.cpm_inr = +b.cpm_inr; }
+    if (k_num(b.budget_inr, partial)) { if (!(+b.budget_inr > 0)) throw bad('budget_inr must be more than 0'); out.budget_inr = +b.budget_inr; }
+    if (b.status !== undefined) { if (!['active', 'paused', 'ended'].includes(b.status)) throw bad('status: active | paused | ended'); out.status = b.status; }
+    for (const k of ['starts_at', 'ends_at']) if (b[k] !== undefined) out[k] = b[k] === null ? null : +b[k];
+    return out;
+  };
+  const k_num = (v, partial) => v !== undefined || !partial;
+  admin.get('/campaigns', (_req, res) => res.json(db.prepare('SELECT * FROM campaigns ORDER BY created_at DESC').all().map(campaignOut)));
+  admin.post('/campaigns', (req, res) => {
+    const v = campaignInput(req.body || {}, false);
+    const cols = Object.keys(v);
+    const id = db.prepare(`INSERT INTO campaigns (${cols.join(', ')}, created_at) VALUES (${cols.map(() => '?').join(', ')}, ?)`).run(...cols.map((k) => v[k]), now()).lastInsertRowid;
+    audit(req.admin, 'campaign_create', id);
+    res.status(201).json(campaignOut(db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id)));
+  });
+  admin.put('/campaigns/:id', (req, res) => {
+    if (!db.prepare('SELECT 1 FROM campaigns WHERE id = ?').get(+req.params.id)) throw bad('Not found', 404);
+    const v = campaignInput(req.body || {}, true);
+    for (const [k, val] of Object.entries(v)) db.prepare(`UPDATE campaigns SET ${k} = ? WHERE id = ?`).run(val, +req.params.id);
+    audit(req.admin, 'campaign_update', req.params.id);
+    res.json(campaignOut(db.prepare('SELECT * FROM campaigns WHERE id = ?').get(+req.params.id)));
+  });
+
+  // Every income source in one place. Subscriptions/boosts/tips are what customers paid (before store fees);
+  // sponsored = delivered value at the campaign CPM; ads = estimate from AdMob eCPM.
+  admin.get('/revenue', (_req, res) => {
+    const t = now(), from = t - 30 * D, s = getSettings(db), q = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const subs = q("SELECT COALESCE(SUM(price_inr),0) n FROM subscriptions WHERE created_at > ? AND event IN ('INITIAL_PURCHASE','RENEWAL')", from);
+    const boosts = q('SELECT COALESCE(SUM(price_inr),0) n FROM boosts WHERE starts_at > ?', from);
+    const sponsored = db.prepare('SELECT COALESCE(SUM(st.impressions * c.cpm_inr / 1000.0),0) n FROM campaign_stats st JOIN campaigns c ON c.id = st.campaign_id WHERE st.day >= ?').get(new Date(from).toISOString().slice(0, 10)).n;
+    const tipsGross = q('SELECT COALESCE(SUM(amount_inr),0) n FROM tips WHERE created_at > ?', from);
+    const adsShown = q('SELECT COALESCE(SUM(n),0) n FROM ad_stats WHERE day >= ?', new Date(from).toISOString().slice(0, 10));
+    const ads = adsShown / 1000 * s.admob_ecpm_inr;
+    const sources = [
+      { id: 'subscriptions', label: 'Jhalak Pro subscriptions', inr: Math.round(subs), note: 'Paid to you by Google Play / Apple monthly, after their 15% fee' },
+      { id: 'ads', label: 'AdMob ads (estimate)', inr: Math.round(ads), note: `${adsShown.toLocaleString('en-IN')} ads shown at ₹${s.admob_ecpm_inr} eCPM. AdMob pays monthly.` },
+      { id: 'sponsored', label: 'Sponsored posts (direct brands)', inr: Math.round(sponsored), note: 'Delivered value at each campaign CPM. You invoice the brands.' },
+      { id: 'boosts', label: 'Creator boosts', inr: Math.round(boosts), note: 'In-app purchases via the stores' },
+      { id: 'tips', label: 'Tips: your share', inr: Math.round(tipsGross * (1 - s.creator_tip_share)), note: `₹${Math.round(tipsGross).toLocaleString('en-IN')} tipped; creators get ${Math.round(s.creator_tip_share * 100)}%` },
+    ];
+    const daily = [];
+    for (let i = 13; i >= 0; i--) {
+      const d0 = new Date(t - i * D).toISOString().slice(0, 10), a = Date.parse(d0), b = a + D;
+      const v = q("SELECT COALESCE(SUM(price_inr),0) n FROM subscriptions WHERE created_at >= ? AND created_at < ? AND event IN ('INITIAL_PURCHASE','RENEWAL')", a, b)
+        + q('SELECT COALESCE(SUM(price_inr),0) n FROM boosts WHERE starts_at >= ? AND starts_at < ?', a, b)
+        + db.prepare('SELECT COALESCE(SUM(st.impressions * c.cpm_inr / 1000.0),0) n FROM campaign_stats st JOIN campaigns c ON c.id = st.campaign_id WHERE st.day = ?').get(d0).n
+        + q('SELECT COALESCE(SUM(n),0) n FROM ad_stats WHERE day = ?', d0) / 1000 * s.admob_ecpm_inr
+        + q('SELECT COALESCE(SUM(amount_inr),0) n FROM tips WHERE created_at >= ? AND created_at < ?', a, b) * (1 - s.creator_tip_share);
+      daily.push({ d: d0, n: Math.round(v) });
+    }
+    res.json({ total_inr: sources.reduce((x, y) => x + y.inr, 0), sources, daily });
   });
   admin.get('/reports', (req, res) => {
     const status = req.query.status || 'open';
