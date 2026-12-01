@@ -45,6 +45,22 @@ const DEMO = [
   ['rangoli', 'puri.patta', 'Bhubaneswar', 'or', 'Jhoti chita before the puja.', 'Odissi mardala', 15400],
 ].map(([scene, handle, city, lang, description, audio, likes], i) => ({ id: 'd' + i, scene, handle, city, lang, description, audio, likes, liked: false, captions: { [lang]: byCode(lang).sample } }));
 
+/* Long-form reading complements the short-video feed. Stories created in this
+   prototype stay on this device so they remain available in demo/testing mode. */
+const SEED_STORIES = [
+  { id: 's1', title: 'The quiet road to the first light', topic: 'Travel', author: 'meera.ontheroad', city: 'Pune', theme: 'sunrise', read: 4, likes: 1280, body: 'We left before the city woke.\n\nThe road climbed through cool fields and sleepy villages. Tea stalls opened one by one, and the sky slowly changed from indigo to peach.\n\nAt the top, there was no grand viewpoint—just a low stone wall, a few birds, and enough silence to hear the day begin.\n\nSometimes the best itinerary is simply to leave room for a small surprise.' },
+  { id: 's2', title: 'A monsoon kitchen, three generations', topic: 'Food', author: 'baarish.wali.chai', city: 'Kolkata', theme: 'lagoon', read: 5, likes: 964, body: 'The rain arrived before lunch. Ma washed the rice while Dida toasted spices in the old iron pan. I was given the important job: keep the window open just enough for the smell to escape.\n\nBy the time khichuri was ready, the whole house had gathered around the kitchen. Nobody measured anything. Nobody needed to.\n\nI wrote down what I could, but the real recipe was the afternoon itself.' },
+  { id: 's3', title: 'What my first crop taught me about patience', topic: 'Farming', author: 'soil.and.sun', city: 'Dhenkanal', theme: 'paper', read: 6, likes: 2130, body: 'I thought a good plan would make the field predictable. The first season taught me otherwise.\n\nRain came late, one bed needed replanting, and the seedlings grew at their own pace. We started keeping simple notes: what we sowed, what the sky did, and what changed after each small decision.\n\nThe notes did not make the work effortless. They helped us make the next choice with more care.' },
+];
+let userStories = [];
+let savedStories = new Set();
+try { userStories = JSON.parse(localStorage.getItem('jhalak-stories') || '[]'); } catch {}
+try { savedStories = new Set(JSON.parse(localStorage.getItem('jhalak-saved-stories') || '[]')); } catch {}
+const stories = () => [...userStories, ...SEED_STORIES];
+const storyMins = (text) => Math.max(1, Math.ceil(String(text || '').trim().split(/\s+/).filter(Boolean).length / 190));
+const storyText = (text) => esc(text).replace(/\n/g, '<br>');
+const storyGradients = { sunrise: 'theme-sunrise', lagoon: 'theme-lagoon', paper: 'theme-paper', orchid: 'theme-orchid', night: 'theme-night' };
+
 /* ---------------- feed ---------------- */
 let reels = [], cards = [];
 const AV = ['#ff9f1c', '#e5197a', '#ffd23f', '#7ad6c0', '#ff7a59'];
@@ -53,7 +69,12 @@ function renderLangChips() {
   $('langs').innerHTML = opts.map((o) => `<button class="chip${o.id === S.filter ? ' on' : ''}" data-l="${o.id}">${esc(o.l)}</button>`).join('');
 }
 $('langs').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; S.filter = b.dataset.l; renderLangChips(); loadFeed(); };
-$('feedTabs').onclick = (e) => { const t = e.target.closest('[data-t]'); if (!t) return; S.tab = t.dataset.t; $('feedTabs').innerHTML = `<${S.tab === 'foryou' ? 'b' : 'span'} data-t="foryou">For you</${S.tab === 'foryou' ? 'b' : 'span'}><${S.tab === 'nearby' ? 'b' : 'span'} data-t="nearby">Nearby</${S.tab === 'nearby' ? 'b' : 'span'}>`; loadFeed(); };
+$('feedTabs').onclick = (e) => { const t = e.target.closest('[data-t]'); if (!t) return; S.tab = t.dataset.t; paintFeedTabs(); loadFeed(); };
+function paintFeedTabs() {
+  $('feedTabs').innerHTML = [['foryou', 'For you'], ['blogs', 'Stories'], ['nearby', 'Nearby']].map(([id, label]) => `<${S.tab === id ? 'b' : 'span'} data-t="${id}">${label}</${S.tab === id ? 'b' : 'span'}>`).join('');
+  $('langs').hidden = S.tab === 'blogs';
+  $('saverBtn').hidden = S.tab === 'blogs';
+}
 /* network-aware quality (5G / 4G / data saver) */
 const tier = () => resolveTier(S.quality).tier;
 $('saverBtn').onclick = () => openNet();
@@ -75,6 +96,7 @@ $('netTest').onclick = async () => { $('netTest').disabled = true; $('netTest').
 onNetworkChange(() => { const before = $('saverBtn').textContent; paintSaver(); if ($('saverBtn').textContent !== before) loadAhead(); });
 
 async function loadFeed() {
+  if (S.tab === 'blogs') { cards = []; renderBlogs(); return; }
   const langs = S.filter === 'mine' ? mine() : S.filter === 'all' ? [] : [S.filter];
   if (demo) {
     const speaks = (r) => (!langs.length || langs.includes(r.lang) ? 1 : 0.3);
@@ -101,6 +123,7 @@ function feedLines(r) {
 }
 
 function renderFeed() {
+  if (S.tab === 'blogs') return renderBlogs();
   if (!reels.length) { $('feed').innerHTML = `<section class="reel" style="display:grid;place-items:center;text-align:center;padding:24px"><div><p style="font-size:20px;font-weight:700">No reels here yet</p><p class="note">Try All languages, or be the first to post in this one.</p></div></section>`; cards = []; return; }
   $('feed').innerHTML = reels.map((r, i) => `<section class="reel" data-i="${i}">
     ${r.video_url || r.videos ? `<video playsinline muted loop preload="none"></video>` : '<canvas></canvas>'}
@@ -119,6 +142,23 @@ function renderFeed() {
   $('feed').scrollTop = 0;
   cards = [...$('feed').querySelectorAll('.reel')].map((el) => ({ el, r: reels[+el.dataset.i], cv: el.querySelector('canvas'), vid: el.querySelector('video'), cap: el.querySelector('.cap'), tr: el.querySelector('.tr'), vis: false, seen: false }));
   cards.forEach((o) => { io.observe(o.el); paintTr(o); });
+}
+function renderBlogs() {
+  cards = [];
+  const list = stories();
+  $('feed').innerHTML = `<div class="stories-view">
+    <div class="stories-intro"><div class="eyebrow">THE JHALAK JOURNAL</div><h1>Stories with a little more room.</h1><p>Travel notes, local food, ideas and everyday discoveries from creators across India.</p>
+      <button class="write-story-button" id="feedWriteStory"><span>✎</span> Write your story <b>＋</b></button>
+    </div>
+    <div class="story-section-head"><span>Today’s reads</span><small>${list.length} stories · made for slow scrolling</small></div>
+    <div class="story-grid">${list.map((s) => `<article class="story-card" data-story="${esc(s.id)}">
+      <button class="story-cover ${storyGradients[s.theme] || storyGradients.sunrise}" data-open-story="${esc(s.id)}"><span class="cover-kicker">${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong><i>JHALAK JOURNAL</i></button>
+      <div class="story-card-copy"><div class="story-byline"><span class="story-avatar">${esc((s.author || 'J')[0].toUpperCase())}</span><span><b>@${esc(s.author || 'creator')}</b><small>${esc(s.city || 'India')}</small></span><button class="follow-pill" data-follow="${esc(s.author || '')}">Follow</button></div>
+        <p>${esc(s.body.slice(0, 128))}${s.body.length > 128 ? '…' : ''}</p><div class="story-card-actions"><span>♡ ${fmt(s.likes || 0)}</span><button data-save-story="${esc(s.id)}">${savedStories.has(s.id) ? '★ Saved' : '☆ Save'}</button><button data-open-story="${esc(s.id)}">Read story <b>↗</b></button></div></div>
+    </article>`).join('')}</div>
+    <div class="journal-footer"><span>Made for all the things a 30-second reel can’t hold.</span><span>✦</span></div>
+  </div>`;
+  $('feed').scrollTop = 0;
 }
 function paintTr(o) {
   const dl = displayLang(o.r);
@@ -169,6 +209,13 @@ async function like(o, burst, x, y) {
 }
 let current = null;
 $('feed').addEventListener('click', (e) => {
+  if (e.target.closest('#feedWriteStory')) { openBlogEditor(); return; }
+  const openStoryBtn = e.target.closest('[data-open-story]');
+  if (openStoryBtn) { const s = stories().find((x) => x.id === openStoryBtn.dataset.openStory); if (s) showStory(s); return; }
+  const saveStoryBtn = e.target.closest('[data-save-story]');
+  if (saveStoryBtn) { const id = saveStoryBtn.dataset.saveStory; savedStories.has(id) ? savedStories.delete(id) : savedStories.add(id); try { localStorage.setItem('jhalak-saved-stories', JSON.stringify([...savedStories])); } catch {} renderBlogs(); return; }
+  const followBtn = e.target.closest('[data-follow]');
+  if (followBtn) { const name = followBtn.dataset.follow; followBtn.classList.toggle('following'); followBtn.textContent = followBtn.classList.contains('following') ? 'Following' : 'Follow'; toast(`${followBtn.classList.contains('following') ? 'Following' : 'Unfollowed'} @${name}`); return; }
   const sec = e.target.closest('.reel'); if (!sec) return; const o = cards.find((x) => x.el === sec); if (!o) return;
   if (e.target.closest('.lk')) return like(o, false);
   if (e.target.closest('.tr')) { o.r.showOrig = !o.r.showOrig; paintTr(o); return; }
@@ -177,6 +224,39 @@ $('feed').addEventListener('click', (e) => {
   if (e.target.closest('.more')) { current = o.r; openReport(); return; }
   if (e.target.closest('.tip')) { current = o.r; $('tipWho').textContent = '@' + o.r.handle; open('tipSheet'); return; }
 });
+$('blogReadSave').onclick = () => {
+  if (!readingStory) return;
+  const id = readingStory.id;
+  savedStories.has(id) ? savedStories.delete(id) : savedStories.add(id);
+  try { localStorage.setItem('jhalak-saved-stories', JSON.stringify([...savedStories])); } catch {}
+  $('blogReadSave').textContent = savedStories.has(id) ? '★ Saved story' : '☆ Save story';
+  if (S.tab === 'blogs') renderBlogs();
+};
+let readingStory = null;
+let followedWriters = new Set();
+function showStory(s) {
+  readingStory = s;
+  const cover = $('blogReadCover');
+  cover.className = `blog-read-cover ${storyGradients[s.theme] || storyGradients.sunrise}`;
+  cover.innerHTML = `<span>${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong>`;
+  $('blogReadMeta').textContent = `By @${s.author || 'creator'} · ${s.city || 'India'}`;
+  $('blogReadTitle').textContent = s.title;
+  $('blogReadBody').innerHTML = storyText(s.body);
+  $('blogReadSave').textContent = savedStories.has(s.id) ? '★ Saved story' : '☆ Save story';
+  const following = followedWriters.has(s.author);
+  $('blogReadFollow').textContent = following ? 'Following' : 'Follow writer';
+  $('blogReadFollow').classList.toggle('following', following);
+  open('blogReadSheet');
+}
+$('blogReadFollow').onclick = () => {
+  if (!readingStory) return;
+  const handle = readingStory.author;
+  followedWriters.has(handle) ? followedWriters.delete(handle) : followedWriters.add(handle);
+  const on = followedWriters.has(handle);
+  $('blogReadFollow').textContent = on ? 'Following' : 'Follow writer';
+  $('blogReadFollow').classList.toggle('following', on);
+  toast(`${on ? 'Following' : 'Unfollowed'} @${handle}`);
+};
 $('feed').addEventListener('dblclick', (e) => { const sec = e.target.closest('.reel'); if (!sec || e.target.closest('.side')) return; const r = sec.getBoundingClientRect(); like(cards.find((x) => x.el === sec), true, e.clientX - r.left, e.clientY - r.top); });
 async function share(r) {
   const url = `https://jhalak.example/r/${encodeURIComponent(r.id)}`;
@@ -218,6 +298,48 @@ $('grvSend').onclick = async () => {
 
 /* ---------------- editor ---------------- */
 const E = { scene: 'rangoli', video: null, lang: 'hinglish', detected: false, style: 'pop', tr: sampleTranscript('hinglish'), cuts: [], applied: false, tracks: {}, bridge: [], preview: null, dub: null, audio: 0, t: 0, playing: true, blob: null };
+S.composer = 'reel';
+let blogTheme = 'sunrise';
+function openBlogEditor() {
+  S.composer = 'blog';
+  $('blogTitle').value = '';
+  $('blogTopic').value = 'Travel';
+  $('blogBody').value = '';
+  blogTheme = 'sunrise';
+  document.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b.dataset.theme === blogTheme));
+  updateBlogPreview();
+  close('createSheet');
+  go('edit');
+}
+function updateBlogPreview() {
+  const title = $('blogTitle').value.trim();
+  $('blogPreviewTitle').textContent = title || 'Your story cover';
+  $('blogPreviewTopic').textContent = `${$('blogTopic').value.toUpperCase()} · ${storyMins($('blogBody').value)} MIN READ`;
+  $('blogPreview').className = `blog-cover-preview ${storyGradients[blogTheme] || storyGradients.sunrise}`;
+  $('blogCount').textContent = `${$('blogBody').value.length.toLocaleString()} / 12,000`;
+  try { localStorage.setItem('jhalak-blog-draft', JSON.stringify({ title, topic: $('blogTopic').value, body: $('blogBody').value, theme: blogTheme })); } catch {}
+}
+$('blogTitle').addEventListener('input', updateBlogPreview);
+$('blogTopic').addEventListener('change', updateBlogPreview);
+$('blogBody').addEventListener('input', updateBlogPreview);
+$('blogThemes').onclick = (e) => {
+  const b = e.target.closest('[data-theme]'); if (!b) return;
+  blogTheme = b.dataset.theme;
+  document.querySelectorAll('.theme-dot').forEach((x) => x.classList.toggle('active', x === b));
+  updateBlogPreview();
+};
+$('blogBack').onclick = () => { S.composer = 'reel'; go('feed'); };
+$('blogPublish').onclick = () => {
+  const title = $('blogTitle').value.trim(), body = $('blogBody').value.trim();
+  if (title.length < 4) { toast('Add a story title first'); $('blogTitle').focus(); return; }
+  if (body.length < 40) { toast('Add a little more to your story'); $('blogBody').focus(); return; }
+  const s = { id: `local-${Date.now()}`, title, topic: $('blogTopic').value, author: S.user?.handle || 'you', city: S.city || 'India', theme: blogTheme, read: storyMins(body), likes: 0, body, createdAt: new Date().toISOString() };
+  userStories.unshift(s);
+  try { localStorage.setItem('jhalak-stories', JSON.stringify(userStories)); localStorage.removeItem('jhalak-blog-draft'); } catch {}
+  S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live on this device');
+};
+$('chooseReel').onclick = () => { close('createSheet'); S.composer = 'reel'; go('edit'); };
+$('chooseBlog').onclick = openBlogEditor;
 const STYLES = [['pop', 'Pop'], ['box', 'Box'], ['stk', 'Sticker']];
 const TPLS = [['rangoli', 'Diwali', false], ['chai', 'Baarish', false], ['shaadi', 'Shaadi', true], ['cricket', 'Gully cricket', true]];
 const AUDIOS = [['Dhol tasha loop', 'Pune · 212K reels'], ['Nadaswaram wedding cut', 'Hyderabad · 98K reels'], ['Rain lo-fi', 'Kolkata · 64K reels'], ['Commentary remix', 'Chennai · 151K reels'], ['Bihu beat', 'Guwahati · 37K reels'], ['Original audio only', 'Your voice']];
@@ -414,7 +536,7 @@ function renderMe() {
     <a class="rowbtn" href="${LINKS.terms}"><span>Terms of use</span><span class="val">›</span></a>
     <a class="rowbtn" href="${LINKS.privacy}"><span>Privacy policy</span><span class="val">›</span></a>
     ${signed ? `<button class="rowbtn" id="meOut"><span>Sign out</span></button><button class="rowbtn" id="meDel"><span style="color:#ff7aa8">${confirmDelete ? 'Tap again to delete your account and reels' : 'Delete account'}</span></button>` : ''}
-    <p class="note">Jhalak 1.0${demo ? ' · demo mode with sample data' : ''}</p>`;
+    <p class="note">Jhalak 1.1 · creator stories${demo ? ' · demo mode with sample data' : ''}</p>`;
 }
 $('me').addEventListener('click', async (e) => {
   const id = e.target.closest('[id]')?.id;
@@ -463,11 +585,11 @@ $('loginBtn').onclick = async () => {
 function go(v) {
   $('vFeed').hidden = v !== 'feed'; $('vEdit').hidden = v !== 'edit'; $('vMe').hidden = v !== 'me';
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  if (v === 'edit') renderEditor();
+  if (v === 'edit') { $('blogEditor').hidden = S.composer !== 'blog'; $('reelEditor').hidden = S.composer === 'blog'; if (S.composer !== 'blog') renderEditor(); }
   if (v === 'me') renderMe();
   if (v !== 'feed') cards.forEach((o) => o.vid?.pause());
 }
-document.querySelector('nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+document.querySelector('nav').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('plus')) { open('createSheet'); return; } if (b.dataset.v) { S.composer = 'reel'; go(b.dataset.v); } };
 
 function fit(cv) { const r = cv.getBoundingClientRect(), d = Math.min(tier().dpr, devicePixelRatio || 1), w = Math.round(r.width * d), h = Math.round(r.height * d); if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; } return d; }
 function capSpans(text, hl) { return text.split(' ').map((w, i) => `<span class="${i === hl ? 'hl' : ''}">${esc(w)}</span>`).join(' '); }
@@ -500,7 +622,7 @@ function frame(now) {
 
 /* ---------------- boot ---------------- */
 (async () => {
-  paintSaver(); renderLangChips();
+  paintSaver(); renderLangChips(); paintFeedTabs();
   try {
     const cfg = await api.config();
     if (cfg) { S.prices = { m: cfg.prices.monthly_inr, y: cfg.prices.yearly_inr, trial: cfg.prices.trial_days }; S.freeExtra = cfg.limits.free_extra_caption_tracks; }

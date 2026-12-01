@@ -6,7 +6,7 @@ An India-first short-video app. Creators caption, edit and post reels in all **2
 
 | Folder | What it is | Status |
 |---|---|---|
-| `app/` | The phone app for Android and iOS (Capacitor + plain JS), which also runs as a web preview | Working. Demo mode until you connect the server. |
+| `app/` | The phone app for Android and iOS (Capacitor + plain JS), which also runs as a web preview | Working. Demo mode until you connect the server. Includes long-form creator Stories. |
 | `server/` | The backend API (Node 22, SQLite): login, feed, posting, captions, reports, grievances, subscriptions, owner endpoints | Working, with tests |
 | `console/` | The owner console (web): overview, moderation, grievances with legal deadlines, creators, languages, pricing, audit log | Working, on sample or live data |
 | `shared/` | Language list and the editing intelligence (Smart Cut, Hook Check) used by the app and the server | Working |
@@ -14,6 +14,8 @@ An India-first short-video app. Creators caption, edit and post reels in all **2
 | `docs/` | Launch checklist, Indian compliance guide, build guide, and draft legal pages | Drafts for your lawyer to review |
 
 ## What makes it different from other reels apps
+
+- **Creator Stories:** a long-form writing feed with topic labels, reading time, five cover themes, a dedicated reading view, local bookmarks and follows. Stories are device-local in this prototype; server sync is not implemented yet. See [docs/CREATOR_STORIES.md](docs/CREATOR_STORIES.md).
 
 1. **All 22 scheduled languages + English + Hinglish**: captions, interface choice and feed filters. Urdu, Kashmiri and Sindhi are right-to-left, and Ol Chiki (Santali) and Meetei Mayek (Manipuri) are supported.
 2. **Bhasha Bridge**: one tap adds caption tracks in other languages. Viewers automatically see a reel from another state with captions in their language, and can tap to see the original. The feed ranks translated reels instead of hiding them.

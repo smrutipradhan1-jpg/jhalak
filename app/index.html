@@ -13,9 +13,9 @@
   <div class="view" id="vFeed">
     <div class="top">
       <div class="brandrow">
-        <div class="logo"><i></i>jhalak</div>
+        <div class="logo"><i></i><span>jhalak</span><small>stories that travel</small></div>
         <div class="right">
-          <div class="tabs" id="feedTabs"><b data-t="foryou">For you</b><span data-t="nearby">Nearby</span></div>
+          <div class="tabs" id="feedTabs"><b data-t="foryou">For you</b><span data-t="blogs">Stories</span><span data-t="nearby">Nearby</span></div>
           <button class="iconbtn" id="saverBtn" title="Video quality">4G</button>
         </div>
       </div>
@@ -26,7 +26,19 @@
 
   <!-- EDITOR -->
   <div class="view" id="vEdit" hidden>
-    <div class="ed">
+    <section class="blog-editor" id="blogEditor" hidden>
+      <header class="blog-edit-top"><button class="ghost" id="blogBack">Back</button><div><small>CREATOR STUDIO</small><h1>Write a story</h1></div><button class="cta" id="blogPublish">Publish</button></header>
+      <div class="blog-form-scroll">
+        <label class="field"><span>Story title</span><input id="blogTitle" maxlength="90" placeholder="Give your story a clear, memorable title"></label>
+        <label class="field"><span>Topic</span><select id="blogTopic"><option>Travel</option><option>Food</option><option>Culture</option><option>Farming</option><option>Technology</option><option>Personal</option><option>How-to</option></select></label>
+        <div class="blog-cover-preview theme-sunrise" id="blogPreview"><span class="cover-kicker" id="blogPreviewTopic">TRAVEL · 4 MIN READ</span><strong id="blogPreviewTitle">Your story cover</strong><i>jhalak journal</i></div>
+        <div class="theme-picker" id="blogThemes" aria-label="Choose a cover style"><button class="theme-dot active" data-theme="sunrise" aria-label="Sunrise"></button><button class="theme-dot" data-theme="lagoon" aria-label="Lagoon"></button><button class="theme-dot" data-theme="paper" aria-label="Paper"></button><button class="theme-dot" data-theme="orchid" aria-label="Orchid"></button><button class="theme-dot" data-theme="night" aria-label="Night sky"></button></div>
+        <label class="field"><span>Your story</span><textarea id="blogBody" rows="12" maxlength="12000" placeholder="Start with a moment, a place, or a question…"></textarea></label>
+        <div class="blog-writing-hint"><b>✦ Writer’s space</b><span>Use short paragraphs, add your own voice, and let readers follow the journey.</span></div>
+        <small class="char-count" id="blogCount">0 / 12,000</small>
+      </div>
+    </section>
+    <div class="ed" id="reelEditor">
       <div class="edbar"><button class="ghost" id="edBack">Back</button><b id="edTitle">New reel</b><button class="cta" id="exportBtn">Export</button></div>
       <div class="stagewrap"><div class="stage" id="stage">
         <canvas id="stageCv"></canvas>
@@ -178,6 +190,13 @@
     <div id="netOpts"></div>
     <div class="row2"><button class="link" data-close>Done</button><button class="link" id="netTest">Test my speed</button></div>
   </div></div>
+  <div class="sheet create-sheet" id="createSheet" hidden><div class="in">
+    <div class="sheet-handle"></div><h2>Create something</h2><p>Make a quick reel or write a story your readers can settle into.</p>
+    <button class="create-choice" id="chooseReel"><span class="choice-icon reel-icon">▶</span><span><b>Make a reel</b><small>Video, captions, music and smart editing</small></span><span class="choice-arrow">›</span></button>
+    <button class="create-choice" id="chooseBlog"><span class="choice-icon blog-icon">✎</span><span><b>Write a blog story</b><small>Long-form writing with beautiful covers</small></span><span class="choice-arrow">›</span></button>
+    <button class="link" data-close>Cancel</button>
+  </div></div>
+  <div class="sheet blog-read-sheet" id="blogReadSheet" hidden><article class="in"><div class="sheet-handle"></div><div class="blog-read-cover" id="blogReadCover"></div><div class="blog-read-meta" id="blogReadMeta"></div><h1 id="blogReadTitle"></h1><div class="blog-read-body" id="blogReadBody"></div><div class="blog-read-actions"><button class="ghost" id="blogReadSave">☆ Save story</button><button class="cta" id="blogReadFollow">Follow writer</button></div><button class="link" data-close>Close story</button></article></div>
   <div class="toast" id="toast" hidden></div>
 </div>
 <script type="module" src="./src/main.js"></script>
