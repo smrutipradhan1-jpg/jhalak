@@ -9,5 +9,5 @@ WORKDIR /srv/server
 ENV NODE_ENV=production PORT=8080 DB_PATH=/data/jhalak.db
 VOLUME /data
 EXPOSE 8080
-USER node
+# Runs as the container's default user so it can write to the host's mounted disk at /data.
 CMD ["node", "--disable-warning=ExperimentalWarning", "src/index.js"]

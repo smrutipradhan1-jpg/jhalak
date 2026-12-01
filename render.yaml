@@ -1,0 +1,72 @@
+# Render Blueprint: deploys the Jhalak API (with a persistent disk) and the owner console.
+# Open https://render.com/deploy?repo=https://github.com/smrutipradhan1-jpg/jhalak
+# Render creates JWT_SECRET, ADMIN_TOKEN and REVENUECAT_WEBHOOK_AUTH for you (see the service's
+# Environment tab). Plan and prices: https://render.com/pricing
+services:
+  - type: web
+    name: jhalak-api
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: starter            # a paid plan is required for the disk below
+    region: singapore        # nearest Render region to India
+    healthCheckPath: /health
+    autoDeploy: true
+    disk:
+      name: jhalak-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_PATH
+        value: /data/jhalak.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: REVENUECAT_WEBHOOK_AUTH
+        generateValue: true
+      # The phone apps (Android https://localhost, iOS capacitor://localhost) and the owner console.
+      - key: CORS_ORIGINS
+        value: https://localhost,capacitor://localhost,https://jhalak-console.onrender.com
+      # Sample captions until you add SARVAM_API_KEY and set CAPTION_PROVIDER=sarvam.
+      - key: CAPTION_PROVIDER
+        value: mock
+      - key: SARVAM_API_KEY
+        sync: false
+      # TESTING ONLY: until an SMS provider is connected, the app shows the login code on screen.
+      # Anyone can sign in as any number while OTP_SHOW_CODE is true. Before real users:
+      # set OTP_PROVIDER=msg91, add MSG91_AUTH_KEY and MSG91_TEMPLATE_ID, and set OTP_SHOW_CODE=false.
+      - key: OTP_PROVIDER
+        value: console
+      - key: OTP_SHOW_CODE
+        value: "true"
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_TEMPLATE_ID
+        sync: false
+      # Fills an empty server with the demo content (reels, stories, the Puri vlog, brand deals).
+      # Set to false (or remove) once you are ready for real content; it only runs on an empty database.
+      - key: SEED_SAMPLE_DATA
+        value: "true"
+      # Video storage (Cloudflare R2, AWS S3…). Until set, posting works but video files are not stored.
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: MEDIA_PUBLIC_BASE
+        sync: false
+  - type: web
+    name: jhalak-console
+    runtime: static
+    buildCommand: cd console && npm ci && npm run build
+    staticPublishPath: ./console/dist
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow

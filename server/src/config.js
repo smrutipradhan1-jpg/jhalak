@@ -20,6 +20,10 @@ export const config = {
   s3: { endpoint: e.S3_ENDPOINT || '', region: e.S3_REGION || 'auto', bucket: e.S3_BUCKET || '', key: e.S3_ACCESS_KEY_ID || '', secret: e.S3_SECRET_ACCESS_KEY || '', publicBase: e.MEDIA_PUBLIC_BASE || '' },
   rcWebhookAuth: e.REVENUECAT_WEBHOOK_AUTH || '',
   production: e.NODE_ENV === 'production',
+  // TESTING ONLY: show the login code in the app when no SMS provider is set up. Anyone could sign in
+  // as any number while this is on. Turn it off (and set OTP_PROVIDER=msg91) before real users join.
+  otpShowCode: e.OTP_SHOW_CODE === 'true',
+  seedSampleData: e.SEED_SAMPLE_DATA === 'true',
 };
 if (config.production) {
   for (const [k, v] of [['JWT_SECRET', config.jwtSecret], ['ADMIN_TOKEN', config.adminToken]]) {

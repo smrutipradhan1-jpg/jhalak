@@ -83,7 +83,7 @@ export function createApp(db) {
     const code = String(crypto.randomInt(100000, 1000000));
     db.prepare('INSERT OR REPLACE INTO otps (phone, code, expires_at, tries) VALUES (?, ?, ?, 0)').run(phone, code, now() + 5 * 60e3);
     await sendOtp(phone, code);
-    res.json({ sent: true, ...(config.otpProvider === 'console' && !config.production ? { dev_code: code } : {}) });
+    res.json({ sent: true, ...(config.otpProvider === 'console' && (!config.production || config.otpShowCode) ? { dev_code: code } : {}) });
   }));
   app.post('/auth/otp/verify', wrap(async (req, res) => {
     const phone = String(req.body.phone || '').replace(/\s/g, ''), code = String(req.body.code || '');
