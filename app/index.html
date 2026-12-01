@@ -129,6 +129,7 @@
     <div id="expDone" hidden>
       <video class="result" id="expVideo" controls playsinline></video>
       <button class="cta big" id="postBtn">Post to Jhalak</button>
+      <button class="ghost big" id="linkReelBtn" style="margin-top:8px" hidden>Link your full vlog and guide</button>
       <button class="ghost big" id="promoteReel" style="margin-top:8px" hidden>Promote this reel</button>
       <button class="ghost big" id="shareBtn" style="margin-top:8px">Save or share to WhatsApp, Instagram…</button>
     </div>
@@ -197,12 +198,13 @@
     <div class="sheet-handle"></div><h2>Create something</h2><p>Make a quick reel or write a story your readers can settle into.</p>
     <button class="create-choice" id="chooseReel"><span class="choice-icon reel-icon">▶</span><span><b>Make a reel</b><small>Video, captions, music and smart editing</small></span><span class="choice-arrow">›</span></button>
     <button class="create-choice" id="chooseBlog"><span class="choice-icon blog-icon">✎</span><span><b>Write a blog story</b><small>Long-form writing with beautiful covers</small></span><span class="choice-arrow">›</span></button>
+    <button class="create-choice" id="chooseVlog"><span class="choice-icon vlog-icon">◧</span><span><b>Upload a vlog</b><small>Full-length video with chapters, linked to your reel and guide</small></span><span class="choice-arrow">›</span></button>
     <button class="link" data-close>Cancel</button>
   </div></div>
-  <div class="sheet blog-read-sheet" id="blogReadSheet" hidden><article class="in"><div class="sheet-handle"></div><div class="blog-read-cover" id="blogReadCover"></div><div class="blog-read-meta" id="blogReadMeta"></div><h1 id="blogReadTitle"></h1><div class="blog-read-body" id="blogReadBody"></div>
+  <div class="sheet blog-read-sheet" id="blogReadSheet" hidden><article class="in"><div class="sheet-handle"></div><div class="blog-read-cover" id="blogReadCover"></div><div class="blog-read-meta" id="blogReadMeta"></div><div class="linkrow" id="blogLinks"></div><h1 id="blogReadTitle"></h1><div class="blog-read-body" id="blogReadBody"></div>
     <div class="lockbox" id="blogLock" hidden><b>Keep reading with Jhalak Pro</b><span>This writer made the full story for Pro members.</span><button class="cta" id="blogUnlock">Unlock with Pro</button></div>
     <div class="blog-read-actions"><button class="ghost" id="blogReadLike">♡ Like</button><button class="ghost" id="blogReadSave">☆ Save story</button><button class="cta" id="blogReadFollow">Follow writer</button></div>
-    <div class="blog-read-actions"><button class="ghost" id="blogReadTip">₹ Tip writer</button><button class="ghost" id="blogReadBoost" hidden>Promote story</button></div>
+    <div class="blog-read-actions"><button class="ghost" id="blogReadTip">₹ Tip writer</button><button class="ghost" id="blogReadBoost" hidden>Promote story</button><button class="ghost" id="blogReadConnect" hidden>Connect reel &amp; vlog</button></div>
     <section class="comments"><h3 id="cmtHead">Comments</h3><div id="cmtList"></div>
       <form id="cmtForm" class="cmt-form"><input id="cmtInput" maxlength="500" placeholder="Add a kind comment…" aria-label="Write a comment" autocomplete="off"><button class="cta" id="cmtPost">Post</button></form></section><div class="row2"><button class="link" data-close>Close story</button><button class="link" id="blogReadReport">Report story</button></div></article></div>
   <div class="sheet" id="boostSheet" hidden><div class="in">
@@ -213,6 +215,46 @@
     <button class="cta big" id="boostBuy">Promote now</button>
     <p class="demo" id="boostDemo">Demo: no payment is taken. In the app this is a Google Play / App Store purchase.</p>
     <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+  <div class="sheet vlog-sheet" id="vlogSheet" hidden><div class="in">
+    <div class="vlog-stage" id="vlogStage"><canvas id="vlogCv"></canvas><video id="vlogVid" playsinline hidden></video><span class="vlog-chap" id="vlogChap"></span></div>
+    <div class="vlog-ctrl"><button class="play" id="vlogPlay" aria-label="Play or pause"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="vlogIco"></svg></button>
+      <div class="vlog-bar" id="vlogBar"><div id="vlogFill"></div></div><small id="vlogTime">0:00 / 0:00</small></div>
+    <h2 id="vlogTitle"></h2><p class="note" id="vlogMeta"></p><div class="linkrow" id="vlogLinks"></div>
+    <h4>Chapters</h4><div class="chapters" id="vlogChapters"></div>
+    <p id="vlogDesc"></p>
+    <div class="row2"><button class="link" data-close>Close</button></div>
+  </div></div>
+  <div class="sheet" id="vlogUpSheet" hidden><div class="in">
+    <h2>Upload a vlog</h2>
+    <p>The full-length version of your story: 1 to 60 minutes, with chapters so people can jump to the part they want.</p>
+    <div class="field"><label for="vuFile">Video file</label><input id="vuFile" type="file" accept="video/*"></div>
+    <div class="field"><label for="vuTitle">Title</label><input id="vuTitle" maxlength="100" placeholder="Puri in 2 days: full travel vlog"></div>
+    <div class="field"><label for="vuLang">Language</label><select id="vuLang"></select></div>
+    <div class="field"><label for="vuChapters">Chapters, one per line ("4:05 Temple at dawn")</label><textarea id="vuChapters" rows="4" placeholder="0:00 Arriving&#10;4:00 The temple&#10;10:10 Beach"></textarea></div>
+    <div class="field"><label for="vuDesc">Description</label><textarea id="vuDesc" rows="2" maxlength="2000"></textarea></div>
+    <button class="cta big" id="vuPublish">Publish vlog</button>
+    <p class="err" id="vuErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+  <div class="sheet" id="linkSheet" hidden><div class="in">
+    <h2>Connect your story</h2>
+    <p>Give viewers a next step: from the reel to your <b>full vlog</b> and your <b>written guide</b>.</p>
+    <div class="field" id="lnVlogF"><label for="lnVlog">Full vlog</label><select id="lnVlog"></select></div>
+    <div class="field" id="lnUrlF"><label for="lnUrl">…or a link to the vlog elsewhere (YouTube etc.)</label><input id="lnUrl" type="url" placeholder="https://"></div>
+    <div class="field" id="lnStoryF"><label for="lnStory">Written guide</label><select id="lnStory"></select></div>
+    <div class="field" id="lnReelF" hidden><label for="lnReel">Reel</label><select id="lnReel"></select></div>
+    <button class="cta big" id="lnSave">Save links</button>
+    <p class="err" id="lnErr" hidden></p>
+    <div class="row2"><button class="link" data-close>Cancel</button></div>
+  </div></div>
+  <div class="sheet" id="dealsSheet" hidden><div class="in">
+    <h2>Brand deals</h2>
+    <p>Local businesses paying creators for reels, guides and vlogs. Jhalak holds the agreement and pays you after the business approves your post.</p>
+    <div class="chips" id="dealTabs"><button class="chip on" data-dt="open">Open deals</button><button class="chip" data-dt="mine">My deals</button></div>
+    <div id="dealList" class="deal-list"></div>
+    <p class="demo" id="dealDemo">Demo: deals are samples and no money moves. A business "accepts" you a few seconds after you apply, so you can try the full flow.</p>
+    <div class="row2"><button class="link" data-close>Close</button></div>
   </div></div>
   <div class="toast" id="toast" hidden></div>
 </div>

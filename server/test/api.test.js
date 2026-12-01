@@ -163,3 +163,58 @@ test('story likes, comments, premium lock, sponsored posts, boosts and revenue',
   const cfg = (await j('/config')).body.monetization;
   assert.equal(cfg.ad_every_n_reels, 8);
 });
+
+test('vlogs, connected stories, saves, attention and brand deals', async () => {
+  const login = async (phone, handle) => {
+    const o = await j('/auth/otp/request', { method: 'POST', body: { phone } });
+    const t = (await j('/auth/otp/verify', { method: 'POST', body: { phone, code: o.body.dev_code } })).body.token;
+    await j('/me', { method: 'PUT', token: t, body: { handle, birth_year: 1994, city: 'Puri', lang: 'or' } });
+    return t;
+  };
+  const me = await login('+919844444444', 'puri.traveller'), other = await login('+919855555555', 'someone.else');
+  assert.equal((await j('/vlogs', { method: 'POST', token: me, body: { title: 'Puri trip', lang: 'or', duration_s: 20 } })).status, 400); // too short
+  const vlog = (await j('/vlogs', { method: 'POST', token: me, body: { title: 'Puri in 2 days: full vlog', lang: 'or', duration_s: 720, chapters: [{ t: 300, title: 'Beach' }, { t: 0, title: 'Arrival' }] } })).body;
+  assert.equal(vlog.chapters[0].title, 'Arrival'); // sorted
+  const story = (await j('/stories', { method: 'POST', token: me, body: { title: 'Puri itinerary', topic: 'Travel', theme: 'lagoon', body: 'Day one: the temple at dawn, then the beach and chhena poda by the evening.' } })).body;
+  const reel = (await j('/reels', { method: 'POST', token: me, body: { lang: 'or', duration: 30 } })).body;
+  assert.equal((await j(`/reels/${reel.id}/links`, { method: 'PUT', token: other, body: { vlog_id: vlog.id } })).status, 403);
+  const linked = (await j(`/reels/${reel.id}/links`, { method: 'PUT', token: me, body: { vlog_id: vlog.id, story_id: story.id } })).body.links;
+  assert.equal(linked.vlog.title, 'Puri in 2 days: full vlog'); assert.equal(linked.story.title, 'Puri itinerary');
+  const fr = (await j('/feed?langs=or', { token: other })).body.items.find((r) => r.id === reel.id);
+  assert.equal(fr.links.vlog.id, vlog.id); assert.equal(fr.links.story.id, story.id);
+  const st = (await j('/stories', { token: other })).body.items.find((x) => x.id === story.id);
+  assert.equal(st.links.reel.id, reel.id); assert.equal(st.links.vlog.id, vlog.id);
+  assert.equal((await j(`/vlogs/${vlog.id}`)).body.links.story.id, story.id);
+  assert.equal((await j(`/stories/${story.id}`)).body.links.reel.id, reel.id);
+  // external vlog link (e.g. YouTube) instead of a Jhalak vlog
+  assert.equal((await j(`/reels/${reel.id}/links`, { method: 'PUT', token: me, body: { vlog_url: 'http://x' } })).status, 400);
+  // attention events + saves
+  await j(`/reels/${reel.id}/save`, { method: 'POST', token: other });
+  for (const type of ['reel_complete', 'click_reel_vlog', 'click_reel_story', 'vlog_complete']) await j('/engage', { method: 'POST', body: { type, id: type === 'vlog_complete' ? vlog.id : reel.id } });
+  assert.equal((await j('/engage', { method: 'POST', body: { type: 'bogus' } })).status, 400);
+  // brand deal: create → apply → accept → submit → approve → paid
+  const deal = (await j('/admin/deals', { method: 'POST', token: 'test-admin', body: { business: 'Sea View Hotel, Puri', title: 'Weekend stay feature', deliverables: '1 reel + 1 story', fee_inr: 4000, slots: 1, langs: ['or', 'en'], city: 'Puri' } })).body;
+  assert.equal((await j('/deals?lang=ta')).body.items.length, 0);
+  assert.equal((await j('/deals?lang=or&city=puri', { token: me })).body.items[0].business, 'Sea View Hotel, Puri');
+  assert.equal((await j(`/deals/${deal.id}/apply`, { method: 'POST', token: me, body: { pitch: 'short' } })).status, 400);
+  assert.equal((await j(`/deals/${deal.id}/apply`, { method: 'POST', token: me, body: { pitch: 'My Puri audience is 80% Odia families planning beach weekends.' } })).status, 201);
+  const app0 = (await j(`/admin/deals/${deal.id}/applications`, { token: 'test-admin' })).body[0];
+  assert.equal((await j(`/admin/applications/${app0.id}`, { method: 'POST', token: 'test-admin', body: { action: 'approve' } })).status, 400); // wrong order
+  await j(`/admin/applications/${app0.id}`, { method: 'POST', token: 'test-admin', body: { action: 'accept', fee_inr: 4500 } });
+  assert.equal((await j(`/deals/${deal.id}/apply`, { method: 'POST', token: other, body: { pitch: 'I would love to cover this hotel too.' } })).body.error, 'All slots for this deal are filled');
+  assert.equal((await j(`/me/deals/${app0.id}/submit`, { method: 'POST', token: me, body: { content_ref: 'reel:999999' } })).status, 400);
+  await j(`/me/deals/${app0.id}/submit`, { method: 'POST', token: me, body: { content_ref: `reel:${reel.id}` } });
+  const reviewed = (await j(`/admin/deals/${deal.id}/applications`, { token: 'test-admin' })).body[0];
+  assert.equal(reviewed.status, 'submitted'); assert.equal(reviewed.metrics.saves, 1);
+  await j(`/admin/applications/${app0.id}`, { method: 'POST', token: 'test-admin', body: { action: 'approve' } });
+  let att = (await j('/admin/attention', { token: 'test-admin' })).body;
+  assert.equal(att.payouts_due_inr, 4500);
+  await j(`/admin/applications/${app0.id}`, { method: 'POST', token: 'test-admin', body: { action: 'paid', payout_ref: 'UPI-REF-123' } });
+  const mine = (await j('/me/deals', { token: me })).body.items[0];
+  assert.equal(mine.status, 'paid'); assert.equal(mine.fee_inr, 4500); assert.equal(mine.payout_ref, 'UPI-REF-123');
+  att = (await j('/admin/attention', { token: 'test-admin' })).body;
+  assert.equal(att.completed_views, 2); assert.equal(att.clicks_reel_to_vlog, 1); assert.equal(att.clicks_reel_to_story, 1);
+  assert.equal(att.reel_saves, 1); assert.ok(att.saves >= 1); assert.equal(att.payouts_paid_inr, 4500); assert.equal(att.connected_reels, 1); assert.equal(att.daily.length, 14);
+  const rev = (await j('/admin/revenue', { token: 'test-admin' })).body;
+  assert.equal(rev.sources.find((x) => x.id === 'deals').inr, 450);
+});

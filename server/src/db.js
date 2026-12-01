@@ -39,6 +39,15 @@ export function openDb(file) {
   CREATE TABLE IF NOT EXISTS boosts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, product TEXT NOT NULL, price_inr REAL NOT NULL,
     transaction_id TEXT UNIQUE, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS ad_stats (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY(day, type));
+  CREATE TABLE IF NOT EXISTS vlogs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', lang TEXT NOT NULL,
+    media_key TEXT, scene TEXT, duration_s INTEGER NOT NULL, chapters TEXT DEFAULT '[]', status TEXT DEFAULT 'live', views INTEGER DEFAULT 0, completes INTEGER DEFAULT 0,
+    story_id INTEGER, reel_id INTEGER, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS reel_saves (user_id INTEGER, reel_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, reel_id));
+  CREATE TABLE IF NOT EXISTS engagement (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY(day, type));
+  CREATE TABLE IF NOT EXISTS deals (id INTEGER PRIMARY KEY, business TEXT NOT NULL, title TEXT NOT NULL, brief TEXT DEFAULT '', deliverables TEXT NOT NULL,
+    fee_inr REAL NOT NULL, slots INTEGER DEFAULT 1, langs TEXT DEFAULT '[]', city TEXT DEFAULT '', deadline INTEGER, status TEXT DEFAULT 'open', created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS deal_applications (id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL, user_id INTEGER NOT NULL, pitch TEXT DEFAULT '', status TEXT DEFAULT 'applied',
+    fee_inr REAL, content_ref TEXT, payout_ref TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(deal_id, user_id));
   CREATE TABLE IF NOT EXISTS blocks (user_id INTEGER, blocked_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, blocked_id));
   CREATE TABLE IF NOT EXISTS likes (user_id INTEGER, reel_id INTEGER, PRIMARY KEY(user_id, reel_id));
   CREATE TABLE IF NOT EXISTS reports (
@@ -59,7 +68,8 @@ export function openDb(file) {
   `);
   // Migrations for databases created by earlier versions.
   for (const sql of ["ALTER TABLE reels ADD COLUMN media_variants TEXT DEFAULT '{}'", 'ALTER TABLE stories ADD COLUMN premium INTEGER DEFAULT 0',
-    'ALTER TABLE stories ADD COLUMN comments INTEGER DEFAULT 0', "ALTER TABLE tips ADD COLUMN target TEXT DEFAULT ''"]) { try { db.exec(sql); } catch {} }
+    'ALTER TABLE stories ADD COLUMN comments INTEGER DEFAULT 0', 'ALTER TABLE reels ADD COLUMN vlog_id INTEGER', 'ALTER TABLE reels ADD COLUMN story_id INTEGER', 'ALTER TABLE reels ADD COLUMN vlog_url TEXT',
+    'ALTER TABLE stories ADD COLUMN reel_id INTEGER', 'ALTER TABLE stories ADD COLUMN vlog_id INTEGER', 'ALTER TABLE reels ADD COLUMN completes INTEGER DEFAULT 0', "ALTER TABLE tips ADD COLUMN target TEXT DEFAULT ''"]) { try { db.exec(sql); } catch {} }
   return db;
 }
 
@@ -83,6 +93,8 @@ export const DEFAULT_SETTINGS = {
   boost_1d_inr: 49,             // shown in the app; the real price is the store product price
   boost_7d_inr: 249,
   premium_preview_pct: 30,      // how much of a Pro-only story free readers can see
+  deal_commission_pct: 10,      // Jhalak's commission on brand-deal fees paid by businesses
+  max_vlog_minutes: 60,
 };
 
 export function getSettings(db) {

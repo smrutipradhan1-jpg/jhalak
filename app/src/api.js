@@ -49,12 +49,31 @@ export const api = {
     }
     return req('/captions/translate', { method: 'POST', body: { lines, from, targets } });
   },
-  async publish(blob, meta) {
-    if (demo) { await new Promise((r) => setTimeout(r, 700)); return { id: 'demo' }; }
-    const p = await req('/uploads/presign', { method: 'POST', body: { content_type: blob.type.split(';')[0] } });
-    if (p.uploadUrl) { const r = await fetch(p.uploadUrl, { method: 'PUT', headers: { 'content-type': blob.type.split(';')[0] }, body: blob }); if (!r.ok) throw new Error('Upload failed'); }
-    return req('/reels', { method: 'POST', body: { ...meta, media_key: p.key } });
+  // Uploads a video straight to storage with a short-lived URL from the server; returns the storage key.
+  async upload(blob) {
+    const type = (blob.type || 'video/mp4').split(';')[0];
+    const p = await req('/uploads/presign', { method: 'POST', body: { content_type: type } });
+    if (p.uploadUrl) { const r = await fetch(p.uploadUrl, { method: 'PUT', headers: { 'content-type': type }, body: blob }); if (!r.ok) throw new Error('Upload failed'); }
+    return p.key;
   },
+  async publish(blob, meta) {
+    if (demo) { await new Promise((r) => setTimeout(r, 700)); return { id: 'demo-reel-' + Date.now() }; }
+    return req('/reels', { method: 'POST', body: { ...meta, media_key: await this.upload(blob) } });
+  },
+  story: (id) => req(`/stories/${id}`),
+  vlogs: (q = {}) => req('/vlogs?' + new URLSearchParams(q)),
+  vlog: (id) => req(`/vlogs/${id}`),
+  vlogView: (id) => { if (!demo && typeof id === 'number') req(`/vlogs/${id}/view`, { method: 'POST' }).catch(() => {}); },
+  async publishVlog(file, meta) { return req('/vlogs', { method: 'POST', body: { ...meta, media_key: file ? await this.upload(file) : null } }); },
+  linkReel: (id, b) => req(`/reels/${id}/links`, { method: 'PUT', body: b }),
+  linkStory: (id, b) => req(`/stories/${id}/links`, { method: 'PUT', body: b }),
+  myContent: () => req('/me/content'),
+  engage: (type, id) => { if (!demo) req('/engage', { method: 'POST', body: { type, id: typeof id === 'number' ? id : undefined } }).catch(() => {}); },
+  saveReel: (id, on) => (demo || typeof id !== 'number' ? Promise.resolve({}) : req(`/reels/${id}/save`, { method: on ? 'POST' : 'DELETE' })),
+  deals: (q) => req('/deals?' + new URLSearchParams(q)),
+  applyDeal: (id, pitch) => req(`/deals/${id}/apply`, { method: 'POST', body: { pitch } }),
+  myDeals: () => req('/me/deals'),
+  submitDeal: (appId, content_ref) => req(`/me/deals/${appId}/submit`, { method: 'POST', body: { content_ref } }),
   stories: (q = {}) => (demo ? Promise.resolve(null) : req('/stories?' + new URLSearchParams(q))),
   publishStory: (b) => req('/stories', { method: 'POST', body: b }),
   saveStory: (id, on) => (demo ? Promise.resolve({}) : req(`/stories/${id}/save`, { method: on ? 'POST' : 'DELETE' })),

@@ -29,6 +29,8 @@ function renditions(r) {
   return Object.keys(out).length ? out : null;
 }
 
+export const ENGAGE_TYPES = ['reel_complete', 'vlog_complete', 'click_reel_vlog', 'click_reel_story', 'click_story_vlog', 'click_story_reel', 'click_vlog_story', 'click_external_vlog'];
+
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
@@ -45,6 +47,9 @@ export function createApp(db) {
     next();
   });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+  const vlogBrief = (id) => (id ? db.prepare("SELECT id, title, duration_s FROM vlogs WHERE id = ? AND status = 'live'").get(id) || null : null);
+  const storyBrief = (id) => (id ? db.prepare("SELECT id, title, topic, CAST((LENGTH(body) - LENGTH(REPLACE(body, ' ', '')) + 1) / 190 + 1 AS INTEGER) read FROM stories WHERE id = ? AND status = 'live'").get(id) || null : null);
+  const reelBrief = (id) => (id ? db.prepare("SELECT id, description, lang FROM reels WHERE id = ? AND status = 'live'").get(id) || null : null);
   const audit = (actor, action, target) => db.prepare('INSERT INTO audit (actor, action, target, at) VALUES (?, ?, ?, ?)').run(actor, action, String(target), now());
 
   /* ---------- public ---------- */
@@ -142,7 +147,9 @@ export function createApp(db) {
     res.json({
       items: scored.map(({ r, caps }) => ({
         id: r.id, user_id: r.user_id, handle: r.handle, verified: !!r.verified, lang: r.lang, city: r.city, scene: r.scene,
-        description: r.description, audio: r.audio, likes: r.likes, promoted: activeBoost('reel', r.id), video_url: mediaUrl(r.media_key), videos: renditions(r),
+        description: r.description, audio: r.audio, likes: r.likes, promoted: activeBoost('reel', r.id),
+        links: { vlog: vlogBrief(r.vlog_id), story: storyBrief(r.story_id), vlog_url: r.vlog_url || null },
+        saved: req.userId ? !!db.prepare('SELECT 1 FROM reel_saves WHERE user_id = ? AND reel_id = ?').get(req.userId, r.id) : false, video_url: mediaUrl(r.media_key), videos: renditions(r),
         captions: caps, caption_langs: Object.keys(caps), duration: r.duration,
         liked: req.userId ? !!db.prepare('SELECT 1 FROM likes WHERE user_id = ? AND reel_id = ?').get(req.userId, r.id) : false,
       })),
@@ -185,6 +192,7 @@ export function createApp(db) {
   const storyOut = (r, uid) => ({
     ...(() => { const locked = !!r.premium && uid !== r.user_id && !isPro(uid); return { premium: !!r.premium, locked, body: locked ? lockBody(r.body) : r.body }; })(),
     id: r.id, title: r.title, topic: r.topic, theme: r.theme, likes: r.likes, comments: r.comments || 0, created_at: r.created_at, promoted: activeBoost('story', r.id),
+    links: { reel: reelBrief(r.reel_id), vlog: vlogBrief(r.vlog_id) },
     liked: uid ? !!db.prepare('SELECT 1 FROM story_likes WHERE user_id = ? AND story_id = ?').get(uid, r.id) : false,
     read: Math.max(1, Math.ceil(r.body.trim().split(/\s+/).length / 190)), author: r.handle, author_id: r.user_id, city: r.city || '', verified: !!r.verified,
     saved: uid ? !!db.prepare('SELECT 1 FROM story_saves WHERE user_id = ? AND story_id = ?').get(uid, r.id) : false,
@@ -199,6 +207,11 @@ export function createApp(db) {
     const rows = db.prepare(`SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE ${where.join(' AND ')}
       ORDER BY EXISTS(SELECT 1 FROM boosts b WHERE b.target_type = 'story' AND b.target_id = s.id AND b.starts_at <= ? AND b.ends_at > ?) DESC, s.created_at DESC LIMIT ? OFFSET ?`).all(...args, now(), now(), limit, offset);
     res.json({ items: rows.map((r) => storyOut(r, uid)), next_offset: offset + rows.length });
+  });
+  app.get('/stories/:id', optionalUser, (req, res) => {
+    const r = db.prepare("SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.status = 'live' AND u.status = 'active'").get(+req.params.id);
+    if (!r) throw bad('Story not found', 404);
+    res.json(storyOut(r, req.userId || 0));
   });
   app.post('/stories', requireUser, (req, res) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
@@ -216,6 +229,115 @@ export function createApp(db) {
     if (!r.changes) throw bad('Not your story', 404);
     res.json({ deleted: true });
   });
+  /* ---------- vlogs: long-form video with chapters ---------- */
+  const vlogOut = (v) => ({ id: v.id, title: v.title, description: v.description, lang: v.lang, scene: v.scene, duration_s: v.duration_s, chapters: JSON.parse(v.chapters || '[]'),
+    video_url: mediaUrl(v.media_key), views: v.views, author: v.handle, author_id: v.user_id, city: v.city || '', created_at: v.created_at, links: { story: storyBrief(v.story_id), reel: reelBrief(v.reel_id) } });
+  app.get('/vlogs', optionalUser, (req, res) => {
+    const where = ["v.status = 'live'", "u.status = 'active'", 'v.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)'], args = [req.userId || 0];
+    if (req.query.author) { where.push('u.handle = ?'); args.push(String(req.query.author)); }
+    if (req.query.mine === '1' && req.userId) { where.push('v.user_id = ?'); args.push(req.userId); }
+    res.json({ items: db.prepare(`SELECT v.*, u.handle, u.city FROM vlogs v JOIN users u ON u.id = v.user_id WHERE ${where.join(' AND ')} ORDER BY v.created_at DESC LIMIT 50`).all(...args).map(vlogOut) });
+  });
+  app.get('/vlogs/:id', (req, res) => {
+    const v = db.prepare("SELECT v.*, u.handle, u.city FROM vlogs v JOIN users u ON u.id = v.user_id WHERE v.id = ? AND v.status = 'live'").get(+req.params.id);
+    if (!v) throw bad('Vlog not found', 404);
+    res.json(vlogOut(v));
+  });
+  app.post('/vlogs', requireUser, (req, res) => {
+    const u = db.prepare('SELECT handle FROM users WHERE id = ?').get(req.userId), b = req.body, set = getSettings(db);
+    if (!u.handle) throw bad('Pick a handle before posting');
+    const title = String(b.title || '').trim();
+    if (title.length < 4 || title.length > 100) throw bad('Title: 4–100 characters');
+    if (!byCode(b.lang)) throw bad('Unknown language');
+    const dur = Math.round(+b.duration_s);
+    if (!(dur >= 60 && dur <= set.max_vlog_minutes * 60)) throw bad(`Vlogs are 1–${set.max_vlog_minutes} minutes`);
+    const ch = Array.isArray(b.chapters) ? b.chapters.slice(0, 30).map((c) => ({ t: Math.max(0, Math.min(dur, Math.round(+c.t || 0))), title: String(c.title || '').trim().slice(0, 60) })).filter((c) => c.title).sort((x, y) => x.t - y.t) : [];
+    const id = db.prepare('INSERT INTO vlogs (user_id, title, description, lang, media_key, scene, duration_s, chapters, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(req.userId, title, String(b.description || '').slice(0, 2000), b.lang, b.media_key || null, b.scene || null, dur, JSON.stringify(ch), now()).lastInsertRowid;
+    res.status(201).json(vlogOut(db.prepare('SELECT v.*, u.handle, u.city FROM vlogs v JOIN users u ON u.id = v.user_id WHERE v.id = ?').get(id)));
+  });
+  app.post('/vlogs/:id/view', (req, res) => { db.prepare('UPDATE vlogs SET views = views + 1 WHERE id = ?').run(+req.params.id); res.json({ ok: true }); });
+
+  /* ---------- connected stories: link a reel, a full vlog and a written guide ---------- */
+  const ownsLive = (table, id, uid) => !id || !!db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND user_id = ? AND status = 'live'`).get(+id, uid);
+  app.put('/reels/:id/links', requireUser, (req, res) => {
+    const { vlog_id = null, story_id = null } = req.body, vlog_url = req.body.vlog_url ? String(req.body.vlog_url) : null;
+    if (!ownsLive('reels', req.params.id, req.userId)) throw bad('Not your reel', 403);
+    if (!ownsLive('vlogs', vlog_id, req.userId) || !ownsLive('stories', story_id, req.userId)) throw bad('You can link only your own vlogs and stories', 403);
+    if (vlog_url && !/^https:\/\/[^\s]{4,300}$/.test(vlog_url)) throw bad('Vlog link must start with https://');
+    db.prepare('UPDATE reels SET vlog_id = ?, story_id = ?, vlog_url = ? WHERE id = ?').run(vlog_id ? +vlog_id : null, story_id ? +story_id : null, vlog_id ? null : vlog_url, +req.params.id);
+    if (story_id) db.prepare('UPDATE stories SET reel_id = ?, vlog_id = COALESCE(?, vlog_id) WHERE id = ?').run(+req.params.id, vlog_id ? +vlog_id : null, +story_id);
+    if (vlog_id) db.prepare('UPDATE vlogs SET reel_id = ?, story_id = COALESCE(?, story_id) WHERE id = ?').run(+req.params.id, story_id ? +story_id : null, +vlog_id);
+    res.json({ links: { vlog: vlogBrief(vlog_id), story: storyBrief(story_id), vlog_url: vlog_id ? null : vlog_url } });
+  });
+  app.put('/stories/:id/links', requireUser, (req, res) => {
+    const { reel_id = null, vlog_id = null } = req.body;
+    if (!ownsLive('stories', req.params.id, req.userId)) throw bad('Not your story', 403);
+    if (!ownsLive('reels', reel_id, req.userId) || !ownsLive('vlogs', vlog_id, req.userId)) throw bad('You can link only your own reels and vlogs', 403);
+    db.prepare('UPDATE stories SET reel_id = ?, vlog_id = ? WHERE id = ?').run(reel_id ? +reel_id : null, vlog_id ? +vlog_id : null, +req.params.id);
+    if (vlog_id) db.prepare('UPDATE vlogs SET story_id = ? WHERE id = ?').run(+req.params.id, +vlog_id);
+    if (reel_id) db.prepare('UPDATE reels SET story_id = ? WHERE id = ?').run(+req.params.id, +reel_id);
+    res.json({ links: { reel: reelBrief(reel_id), vlog: vlogBrief(vlog_id) } });
+  });
+  app.get('/me/content', requireUser, (req, res) => res.json({
+    reels: db.prepare("SELECT id, description, lang, created_at FROM reels WHERE user_id = ? AND status = 'live' ORDER BY created_at DESC LIMIT 50").all(req.userId),
+    vlogs: db.prepare("SELECT id, title, duration_s, created_at FROM vlogs WHERE user_id = ? AND status = 'live' ORDER BY created_at DESC LIMIT 50").all(req.userId),
+    stories: db.prepare("SELECT id, title, created_at FROM stories WHERE user_id = ? AND status = 'live' ORDER BY created_at DESC LIMIT 50").all(req.userId),
+  }));
+
+  /* ---------- attention signals ---------- */
+  const bump = (type) => db.prepare('INSERT INTO engagement (day, type, n) VALUES (?, ?, 1) ON CONFLICT(day, type) DO UPDATE SET n = n + 1').run(new Date().toISOString().slice(0, 10), type);
+  app.post('/engage', (req, res) => {
+    const { type, id } = req.body;
+    if (!ENGAGE_TYPES.includes(type)) throw bad('Unknown event');
+    bump(type);
+    if (type === 'reel_complete' && id) db.prepare('UPDATE reels SET completes = completes + 1 WHERE id = ?').run(+id);
+    if (type === 'vlog_complete' && id) db.prepare('UPDATE vlogs SET completes = completes + 1 WHERE id = ?').run(+id);
+    res.json({ ok: true });
+  });
+  app.post('/reels/:id/save', requireUser, (req, res) => { db.prepare('INSERT OR IGNORE INTO reel_saves (user_id, reel_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now()); res.json({ saved: true }); });
+  app.delete('/reels/:id/save', requireUser, (req, res) => { db.prepare('DELETE FROM reel_saves WHERE user_id = ? AND reel_id = ?').run(req.userId, +req.params.id); res.json({ saved: false }); });
+
+  /* ---------- local brand deals: businesses hire creators ---------- */
+  const dealOut = (d, uid) => {
+    const taken = db.prepare("SELECT COUNT(*) n FROM deal_applications WHERE deal_id = ? AND status IN ('accepted','submitted','approved','paid')").get(d.id).n;
+    const mine = uid ? db.prepare('SELECT id, status, fee_inr, content_ref FROM deal_applications WHERE deal_id = ? AND user_id = ?').get(d.id, uid) : null;
+    return { id: d.id, business: d.business, title: d.title, brief: d.brief, deliverables: d.deliverables, fee_inr: d.fee_inr, slots: d.slots, slots_left: Math.max(0, d.slots - taken),
+      langs: JSON.parse(d.langs), city: d.city, deadline: d.deadline, status: d.status, mine: mine || null };
+  };
+  app.get('/deals', optionalUser, (req, res) => {
+    const lang = String(req.query.lang || ''), city = String(req.query.city || '').toLowerCase();
+    const rows = db.prepare("SELECT * FROM deals WHERE status = 'open' AND (deadline IS NULL OR deadline > ?) ORDER BY created_at DESC").all(now())
+      .filter((d) => { const L = JSON.parse(d.langs); return (!lang || !L.length || L.includes(lang)) && (!city || !d.city || d.city.toLowerCase() === city); });
+    res.json({ items: rows.map((d) => dealOut(d, req.userId)) });
+  });
+  app.post('/deals/:id/apply', requireUser, (req, res) => {
+    const u = db.prepare('SELECT handle, status FROM users WHERE id = ?').get(req.userId);
+    if (!u.handle) throw bad('Pick a handle before applying');
+    const d = db.prepare("SELECT * FROM deals WHERE id = ? AND status = 'open'").get(+req.params.id);
+    if (!d) throw bad('This deal is closed', 404);
+    if (dealOut(d).slots_left <= 0) throw bad('All slots for this deal are filled');
+    const pitch = String(req.body.pitch || '').trim();
+    if (pitch.length < 10 || pitch.length > 600) throw bad('Pitch: 10–600 characters. Say why your audience fits.');
+    try { db.prepare('INSERT INTO deal_applications (deal_id, user_id, pitch, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(d.id, req.userId, pitch, now(), now()); }
+    catch (e) { if (String(e.message).includes('UNIQUE')) throw bad('You already applied'); throw e; }
+    res.status(201).json(dealOut(d, req.userId));
+  });
+  app.get('/me/deals', requireUser, (req, res) => {
+    res.json({ items: db.prepare(`SELECT a.id, a.status, a.fee_inr, a.content_ref, a.payout_ref, a.updated_at, d.business, d.title, d.deliverables, d.fee_inr offered_fee, d.deadline
+      FROM deal_applications a JOIN deals d ON d.id = a.deal_id WHERE a.user_id = ? ORDER BY a.updated_at DESC`).all(req.userId) });
+  });
+  app.post('/me/deals/:appId/submit', requireUser, (req, res) => {
+    const a = db.prepare('SELECT * FROM deal_applications WHERE id = ? AND user_id = ?').get(+req.params.appId, req.userId);
+    if (!a) throw bad('Not found', 404);
+    if (!['accepted', 'submitted'].includes(a.status)) throw bad('You can submit once the business accepts you');
+    const ref = String(req.body.content_ref || '');
+    const m = ref.match(/^(reel|story|vlog):(\d+)$/);
+    if (!m || !ownsLive(m[1] === 'reel' ? 'reels' : m[1] === 'story' ? 'stories' : 'vlogs', m[2], req.userId)) throw bad('Pick one of your own reels, stories or vlogs');
+    db.prepare("UPDATE deal_applications SET status = 'submitted', content_ref = ?, updated_at = ? WHERE id = ?").run(ref, now(), a.id);
+    res.json({ ok: true });
+  });
+
   app.post('/stories/:id/like', requireUser, (req, res) => {
     const r = db.prepare('INSERT OR IGNORE INTO story_likes (user_id, story_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now());
     if (r.changes) db.prepare('UPDATE stories SET likes = likes + 1 WHERE id = ?').run(+req.params.id);
@@ -442,6 +564,86 @@ export function createApp(db) {
     audit(req.admin, 'story_' + action, st.id);
     res.json({ ok: true });
   });
+  /* brand deals: the owner posts deals for businesses, picks creators, approves work, records payouts */
+  const dealInput = (b, partial) => {
+    const out = {};
+    const str = (k, max, required) => { if (b[k] === undefined) { if (required && !partial) throw bad(`${k} is required`); return; } const v = String(b[k]).trim(); if ((required && !v) || v.length > max) throw bad(`${k}: up to ${max} characters`); out[k] = v; };
+    str('business', 80, true); str('title', 100, true); str('brief', 1500); str('deliverables', 200, true); str('city', 60);
+    if (b.fee_inr !== undefined || !partial) { if (!(+b.fee_inr >= 100)) throw bad('fee_inr must be at least ₹100'); out.fee_inr = +b.fee_inr; }
+    if (b.slots !== undefined) { if (!(Number.isInteger(+b.slots) && +b.slots >= 1 && +b.slots <= 100)) throw bad('slots: 1–100'); out.slots = +b.slots; }
+    if (b.langs !== undefined) { if (!Array.isArray(b.langs) || !b.langs.every((l) => byCode(l))) throw bad('langs: language codes'); out.langs = JSON.stringify(b.langs); }
+    if (b.deadline !== undefined) out.deadline = b.deadline ? +b.deadline : null;
+    if (b.status !== undefined) { if (!['open', 'closed'].includes(b.status)) throw bad('status: open | closed'); out.status = b.status; }
+    return out;
+  };
+  const contentStats = (ref) => {
+    const m = String(ref || '').match(/^(reel|story|vlog):(\d+)$/); if (!m) return null;
+    if (m[1] === 'reel') { const r = db.prepare('SELECT views, likes, completes FROM reels WHERE id = ?').get(+m[2]); return r && { ...r, saves: db.prepare('SELECT COUNT(*) n FROM reel_saves WHERE reel_id = ?').get(+m[2]).n }; }
+    if (m[1] === 'story') { const r = db.prepare('SELECT likes, comments FROM stories WHERE id = ?').get(+m[2]); return r && { ...r, saves: db.prepare('SELECT COUNT(*) n FROM story_saves WHERE story_id = ?').get(+m[2]).n }; }
+    return db.prepare('SELECT views, completes FROM vlogs WHERE id = ?').get(+m[2]) || null;
+  };
+  admin.get('/deals', (_req, res) => res.json(db.prepare('SELECT * FROM deals ORDER BY created_at DESC').all().map((d) => ({ ...dealOut(d),
+    applicants: db.prepare('SELECT COUNT(*) n FROM deal_applications WHERE deal_id = ?').get(d.id).n,
+    to_review: db.prepare("SELECT COUNT(*) n FROM deal_applications WHERE deal_id = ? AND status IN ('applied','submitted')").get(d.id).n }))));
+  admin.post('/deals', (req, res) => {
+    const v = dealInput(req.body || {}, false), cols = Object.keys(v);
+    const id = db.prepare(`INSERT INTO deals (${cols.join(', ')}, created_at) VALUES (${cols.map(() => '?').join(', ')}, ?)`).run(...cols.map((k) => v[k]), now()).lastInsertRowid;
+    audit(req.admin, 'deal_create', id);
+    res.status(201).json(dealOut(db.prepare('SELECT * FROM deals WHERE id = ?').get(id)));
+  });
+  admin.put('/deals/:id', (req, res) => {
+    if (!db.prepare('SELECT 1 FROM deals WHERE id = ?').get(+req.params.id)) throw bad('Not found', 404);
+    for (const [k, v] of Object.entries(dealInput(req.body || {}, true))) db.prepare(`UPDATE deals SET ${k} = ? WHERE id = ?`).run(v, +req.params.id);
+    audit(req.admin, 'deal_update', req.params.id);
+    res.json(dealOut(db.prepare('SELECT * FROM deals WHERE id = ?').get(+req.params.id)));
+  });
+  admin.get('/deals/:id/applications', (req, res) => {
+    res.json(db.prepare(`SELECT a.*, u.handle, u.city, u.lang, u.verified,
+      (SELECT COUNT(*) FROM reels r WHERE r.user_id = u.id AND r.status = 'live') reels, (SELECT COALESCE(SUM(likes),0) FROM reels r WHERE r.user_id = u.id) likes,
+      (SELECT COUNT(*) FROM follows f WHERE f.writer_id = u.id) followers
+      FROM deal_applications a JOIN users u ON u.id = a.user_id WHERE a.deal_id = ? ORDER BY a.created_at`).all(+req.params.id).map((a) => ({ ...a, metrics: contentStats(a.content_ref) })));
+  });
+  admin.post('/applications/:id', (req, res) => {
+    const a = db.prepare('SELECT a.*, d.fee_inr offered FROM deal_applications a JOIN deals d ON d.id = a.deal_id WHERE a.id = ?').get(+req.params.id);
+    if (!a) throw bad('Not found', 404);
+    const { action } = req.body, flow = { accept: ['applied'], reject: ['applied', 'submitted'], approve: ['submitted'], paid: ['approved'] };
+    if (!flow[action]) throw bad('action: accept | reject | approve | paid');
+    if (!flow[action].includes(a.status)) throw bad(`Can't ${action} an application that is ${a.status}`);
+    if (action === 'accept') {
+      const d = db.prepare('SELECT slots FROM deals WHERE id = ?').get(a.deal_id), taken = db.prepare("SELECT COUNT(*) n FROM deal_applications WHERE deal_id = ? AND status IN ('accepted','submitted','approved','paid')").get(a.deal_id).n;
+      if (taken >= d.slots) throw bad('All slots for this deal are filled. Add a slot first.');
+    }
+    if (action === 'accept') { const fee = +(req.body.fee_inr ?? a.offered); if (!(fee >= 100)) throw bad('Agreed fee must be at least ₹100'); db.prepare("UPDATE deal_applications SET status = 'accepted', fee_inr = ?, updated_at = ? WHERE id = ?").run(fee, now(), a.id); }
+    if (action === 'reject') db.prepare("UPDATE deal_applications SET status = 'rejected', updated_at = ? WHERE id = ?").run(now(), a.id);
+    if (action === 'approve') db.prepare("UPDATE deal_applications SET status = 'approved', updated_at = ? WHERE id = ?").run(now(), a.id);
+    if (action === 'paid') { const ref = String(req.body.payout_ref || '').trim(); if (ref.length < 3) throw bad('Enter the bank or UPI payout reference'); db.prepare("UPDATE deal_applications SET status = 'paid', payout_ref = ?, updated_at = ? WHERE id = ?").run(ref.slice(0, 80), now(), a.id); }
+    audit(req.admin, 'application_' + action, a.id);
+    res.json({ ok: true });
+  });
+  // Attention: is Jhalak holding people and turning that into creator income?
+  admin.get('/attention', (_req, res) => {
+    const t = now(), from30 = new Date(t - 30 * D).toISOString().slice(0, 10), sum = (type, from = from30) => db.prepare('SELECT COALESCE(SUM(n),0) n FROM engagement WHERE type = ? AND day >= ?').get(type, from).n;
+    const views30 = db.prepare('SELECT COALESCE(SUM(views),0) n FROM reels').get().n;
+    const reelSaves = db.prepare('SELECT COUNT(*) n FROM reel_saves WHERE created_at > ?').get(t - 30 * D).n, storySaves = db.prepare('SELECT COUNT(*) n FROM story_saves WHERE created_at > ?').get(t - 30 * D).n;
+    const toVlog = sum('click_reel_vlog') + sum('click_external_vlog'), toStory = sum('click_reel_story');
+    const pay = (st) => db.prepare(`SELECT COALESCE(SUM(fee_inr),0) n FROM deal_applications WHERE status IN (${st.map(() => '?').join(',')})`).get(...st).n;
+    const daily = [];
+    for (let i = 13; i >= 0; i--) {
+      const d0 = new Date(t - i * D).toISOString().slice(0, 10), g = (type) => db.prepare('SELECT COALESCE(SUM(n),0) n FROM engagement WHERE type = ? AND day = ?').get(type, d0)?.n || 0;
+      daily.push({ d: d0, completes: g('reel_complete') + g('vlog_complete'), clicks: g('click_reel_vlog') + g('click_reel_story') + g('click_external_vlog') + g('click_story_vlog') + g('click_vlog_story') + g('click_story_reel') });
+    }
+    res.json({
+      completed_views: sum('reel_complete') + sum('vlog_complete'), reel_completes: sum('reel_complete'), vlog_completes: sum('vlog_complete'),
+      saves: reelSaves + storySaves, reel_saves: reelSaves, story_saves: storySaves,
+      clicks_reel_to_vlog: toVlog, clicks_reel_to_story: toStory, total_reel_views: views30,
+      reel_to_vlog_pct: views30 ? +(toVlog / views30 * 100).toFixed(2) : 0, reel_to_story_pct: views30 ? +(toStory / views30 * 100).toFixed(2) : 0,
+      connected_reels: db.prepare("SELECT COUNT(*) n FROM reels WHERE status = 'live' AND (vlog_id IS NOT NULL OR story_id IS NOT NULL OR vlog_url IS NOT NULL)").get().n,
+      vlogs_live: db.prepare("SELECT COUNT(*) n FROM vlogs WHERE status = 'live'").get().n,
+      payouts_paid_inr: pay(['paid']), payouts_due_inr: pay(['approved']), deals_in_progress_inr: pay(['accepted', 'submitted']),
+      creators_paid: db.prepare("SELECT COUNT(DISTINCT user_id) n FROM deal_applications WHERE status = 'paid'").get().n,
+      daily,
+    });
+  });
   admin.get('/comments', (_req, res) => {
     res.json(db.prepare(`SELECT c.id, c.body, c.status, c.created_at, c.user_id, u.handle, s.title story_title,
       COUNT(r.id) open_reports, GROUP_CONCAT(DISTINCT r.reason) reasons
@@ -510,6 +712,7 @@ export function createApp(db) {
       { id: 'ads', label: 'AdMob ads (estimate)', inr: Math.round(ads), note: `${adsShown.toLocaleString('en-IN')} ads shown at ₹${s.admob_ecpm_inr} eCPM. AdMob pays monthly.` },
       { id: 'sponsored', label: 'Sponsored posts (direct brands)', inr: Math.round(sponsored), note: 'Delivered value at each campaign CPM. You invoice the brands.' },
       { id: 'boosts', label: 'Creator boosts', inr: Math.round(boosts), note: 'In-app purchases via the stores' },
+      { id: 'deals', label: 'Brand deals: your commission', inr: Math.round(db.prepare("SELECT COALESCE(SUM(fee_inr),0) n FROM deal_applications WHERE status IN ('approved','paid') AND updated_at > ?").get(from).n * s.deal_commission_pct / 100), note: `${s.deal_commission_pct}% on top of creator fees you bill the businesses` },
       { id: 'tips', label: 'Tips: your share', inr: Math.round(tipsGross * (1 - s.creator_tip_share)), note: `₹${Math.round(tipsGross).toLocaleString('en-IN')} tipped; creators get ${Math.round(s.creator_tip_share * 100)}%` },
     ];
     const daily = [];

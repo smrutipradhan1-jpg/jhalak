@@ -53,4 +53,22 @@ const c1 = cm.run(1, uid('gully.legends'), 'Which road was this? I want to try i
 const c2 = cm.run(2, uid('amritsar.vibes'), 'Earn ₹50,000 a day from home, DM me now!!!', t - 9 * H).lastInsertRowid;
 db.prepare('UPDATE stories SET comments = 1 WHERE id IN (1, 2)').run();
 db.prepare('INSERT INTO comment_reports (comment_id, reason, created_at) VALUES (?, ?, ?)').run(c2, 'spam', t - 8 * H);
+const vl = db.prepare('INSERT INTO vlogs (user_id, title, description, lang, scene, duration_s, chapters, views, completes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+const v1 = vl.run(uid('bhubaneswar.art'), 'Puri in 2 days: full travel vlog', 'Temple, beach, food and where to stay.', 'or', 'rangoli', 1140, JSON.stringify([{ t: 0, title: 'Arriving in Puri' }, { t: 240, title: 'Jagannath temple at dawn' }, { t: 610, title: 'Golden beach' }, { t: 905, title: 'Chhena poda and dinner' }]), 4200, 1630, t - 3 * 24 * H).lastInsertRowid;
+vl.run(uid('kochi.kitchen'), 'A day in a Kochi kitchen', 'Breakfast to sulaimani.', 'ml', 'chai', 960, JSON.stringify([{ t: 0, title: 'Appam at 6 am' }, { t: 480, title: 'Fish curry' }]), 2100, 880, t - 5 * 24 * H);
+const pr = db.prepare("SELECT id FROM reels WHERE user_id = ? ORDER BY id LIMIT 1").get(uid('bhubaneswar.art'));
+const ps = db.prepare("INSERT INTO stories (user_id, title, topic, theme, body, created_at) VALUES (?, 'Puri in 48 hours: the complete itinerary', 'Travel', 'lagoon', ?, ?)").run(uid('bhubaneswar.art'), 'Day one starts at the temple before sunrise. '.repeat(20), t - 3 * 24 * H).lastInsertRowid;
+if (pr) { db.prepare('UPDATE reels SET vlog_id = ?, story_id = ? WHERE id = ?').run(v1, ps, pr.id); db.prepare('UPDATE stories SET reel_id = ?, vlog_id = ? WHERE id = ?').run(pr.id, v1, ps); db.prepare('UPDATE vlogs SET reel_id = ?, story_id = ? WHERE id = ?').run(pr.id, ps, v1); }
+const eg = db.prepare('INSERT OR REPLACE INTO engagement (day, type, n) VALUES (?, ?, ?)');
+for (let d = 0; d < 14; d++) { const day = new Date(t - d * 24 * H).toISOString().slice(0, 10); eg.run(day, 'reel_complete', 5200 - d * 120); eg.run(day, 'vlog_complete', 380 - d * 9); eg.run(day, 'click_reel_vlog', 610 - d * 15); eg.run(day, 'click_reel_story', 340 - d * 8); }
+const rs = db.prepare('INSERT OR IGNORE INTO reel_saves (user_id, reel_id, created_at) VALUES (?, ?, ?)');
+for (let i = 0; i < 40; i++) rs.run(1 + (i % 12), 1 + (i % 20), t - i * 5 * H);
+const dl = db.prepare('INSERT INTO deals (business, title, brief, deliverables, fee_inr, slots, langs, city, deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+const d1 = dl.run('Sea View Hotel, Puri', 'Weekend stay feature', 'Show our sea-facing rooms and breakfast. Stay for 2 nights is included.', '1 reel + 1 story', 4000, 2, '["or","en","hi"]', 'Puri', t + 14 * 24 * H, t - 2 * 24 * H).lastInsertRowid;
+dl.run('Amma Mess, Chennai', 'Try our new thali', 'Honest review of our Sunday thali.', '1 reel', 1500, 3, '["ta"]', 'Chennai', t + 10 * 24 * H, t - 24 * H);
+dl.run('Green Acre Farms', 'Farm-to-home vegetables', 'Visit the farm, show the harvest and delivery.', '1 vlog + 1 story', 9000, 1, '["or","bn","hi"]', '', t + 20 * 24 * H, t - 4 * 24 * H);
+const da = db.prepare('INSERT INTO deal_applications (deal_id, user_id, pitch, status, fee_inr, content_ref, payout_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+da.run(d1, uid('bhubaneswar.art'), 'My Odia travel audience plans weekend trips to Puri.', 'submitted', 4000, pr ? 'reel:' + pr.id : null, null, t - 40 * H, t - 3 * H);
+da.run(d1, uid('guwahati.tea'), 'I can bring an Assamese family audience.', 'applied', null, null, null, t - 20 * H, t - 20 * H);
+da.run(d1 + 1, uid('gully.legends'), 'Chennai food lovers follow my reels.', 'paid', 1500, null, 'UPI-SAMPLE-881', t - 9 * 24 * H, t - 2 * 24 * H);
 console.log('Seeded sample data:', db.prepare('SELECT COUNT(*) n FROM reels').get().n, 'reels');
