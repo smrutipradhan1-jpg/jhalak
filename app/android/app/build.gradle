@@ -8,7 +8,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
-        versionName = System.getenv("VERSION_NAME") ?: "1.3.0"
+        versionName = System.getenv("VERSION_NAME") ?: "1.3.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -25,6 +25,9 @@ android {
             storePassword "android"
             keyAlias "testing"
             keyPassword "android"
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
@@ -40,7 +43,8 @@ android {
             signingConfig signingConfigs.testing
         }
         release {
-            if (System.getenv("ANDROID_KEYSTORE_PATH")) signingConfig signingConfigs.release
+            // Store builds use your real key (CI secrets); test builds fall back to the testing-only key.
+            signingConfig System.getenv("ANDROID_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.testing
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
