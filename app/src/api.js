@@ -55,6 +55,11 @@ export const api = {
     if (p.uploadUrl) { const r = await fetch(p.uploadUrl, { method: 'PUT', headers: { 'content-type': blob.type.split(';')[0] }, body: blob }); if (!r.ok) throw new Error('Upload failed'); }
     return req('/reels', { method: 'POST', body: { ...meta, media_key: p.key } });
   },
+  stories: (q = {}) => (demo ? Promise.resolve(null) : req('/stories?' + new URLSearchParams(q))),
+  publishStory: (b) => req('/stories', { method: 'POST', body: b }),
+  saveStory: (id, on) => (demo ? Promise.resolve({}) : req(`/stories/${id}/save`, { method: on ? 'POST' : 'DELETE' })),
+  follow: (userId, on) => (demo || !userId ? Promise.resolve({}) : req(`/users/${userId}/follow`, { method: on ? 'POST' : 'DELETE' })),
+  reportStory: (id, reason, details) => (demo || typeof id !== 'number' ? Promise.resolve({ id: 'demo' }) : req(`/stories/${id}/report`, { method: 'POST', body: { reason, details } })),
   block: (userId) => (demo ? Promise.resolve({ blocked: true }) : req(`/users/${userId}/block`, { method: 'POST' })),
   grievance: (b) => (demo ? Promise.resolve({ ticket: 'JH-DEMO-' + Date.now().toString(36).toUpperCase() }) : req('/grievances', { method: 'POST', body: b })),
   tip: (to_user, amount_inr) => (demo ? Promise.resolve({ status: 'demo' }) : req('/tips', { method: 'POST', body: { to_user, amount_inr } })),

@@ -19,6 +19,15 @@ export function openDb(file) {
     captions TEXT DEFAULT '{}', duration REAL DEFAULT 0, ai_dubbed INTEGER DEFAULT 0, status TEXT DEFAULT 'live',
     likes INTEGER DEFAULT 0, views INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS reels_feed ON reels(status, lang, created_at);
+  CREATE TABLE IF NOT EXISTS stories (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, topic TEXT NOT NULL,
+    theme TEXT NOT NULL, body TEXT NOT NULL, status TEXT DEFAULT 'live', likes INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS stories_feed ON stories(status, created_at);
+  CREATE TABLE IF NOT EXISTS story_saves (user_id INTEGER, story_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, story_id));
+  CREATE TABLE IF NOT EXISTS follows (user_id INTEGER, writer_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, writer_id));
+  CREATE TABLE IF NOT EXISTS story_reports (
+    id INTEGER PRIMARY KEY, story_id INTEGER REFERENCES stories(id), reporter_id INTEGER, reason TEXT NOT NULL, details TEXT DEFAULT '',
+    status TEXT DEFAULT 'open', action TEXT, created_at INTEGER NOT NULL, handled_at INTEGER);
   CREATE TABLE IF NOT EXISTS blocks (user_id INTEGER, blocked_id INTEGER, created_at INTEGER, PRIMARY KEY(user_id, blocked_id));
   CREATE TABLE IF NOT EXISTS likes (user_id INTEGER, reel_id INTEGER, PRIMARY KEY(user_id, reel_id));
   CREATE TABLE IF NOT EXISTS reports (

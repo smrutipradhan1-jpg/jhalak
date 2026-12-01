@@ -1,16 +1,39 @@
-# Creator stories in Jhalak 1.1
+# Creator Stories (Jhalak 1.1)
 
-This update adds a long-form Stories area alongside the existing short-video feed.
+A long-form writing feed alongside the short-video feed: topic labels, reading time, five cover themes, a reading view, saving and following.
 
-## Try it on a phone
-
+## Try it
 1. Open **Stories** at the top of the home screen.
-2. Tap the centre **+** button and choose **Write a blog story**.
-3. Enter a title, choose a topic and cover palette, write at least 40 characters, then publish.
-4. Find the post in **Stories**. Open it, save it, or follow the writer.
+2. Tap the centre **+** and choose **Write a blog story**, or tap **Write your story** in the Stories feed.
+3. Enter a title (4–90 characters), choose a topic and cover, write at least 40 characters, then **Publish**. Unfinished drafts are kept and restored the next time you open the writer.
+4. In the feed, open, save or follow a story. In the reading view you can also **Report story**. Blocking a creator hides their reels and stories.
 
-Stories and bookmarks are saved on the device in local storage for this prototype. The existing server API currently handles reels; multi-device blog publishing and synced follows/saves need backend endpoints before launch.
+## Demo mode vs live
+| | Demo mode (no `VITE_API_URL`) | Live (connected to the server) |
+|---|---|---|
+| Stories feed | 3 sample stories plus the ones you write, kept on the phone | Everyone's stories from the server, newest first |
+| Publish | Saved on the phone only | Needs sign-in and a handle. Saved on the server, visible to everyone. |
+| Save / Follow | Remembered on the phone | Saved to your account (`/stories/:id/save`, `/users/:id/follow`) |
+| Report | Confirmation only | Goes to the owner console's **Stories** queue. Child-safety reports hide the story at once. |
 
-## Android test build
+## Server API
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/stories?limit&offset&author&following=1&saved=1` | Live stories, excluding banned and blocked writers. Each item has `saved` and `following` for the signed-in user. |
+| POST | `/stories` | `{title, topic, theme, body}`. Topics: Travel, Food, Culture, Farming, Technology, Personal, How-to. Themes: sunrise, lagoon, paper, orchid, night. |
+| DELETE | `/stories/:id` | Author deletes their own story |
+| POST/DELETE | `/stories/:id/save`, `/users/:id/follow` | |
+| POST | `/stories/:id/report` | Same reasons as reels |
+| GET | `/admin/stories?filter=all` | Owner: reported stories (default) or all recent ones |
+| POST | `/admin/stories/:id` | Owner: `{action: keep \| remove \| remove_and_ban}`. Logged in the audit log. |
 
-The included `.github/workflows/android.yml` builds a debug APK in GitHub Actions. Push this project to a GitHub repository, run **Actions → Android build → Run workflow**, then download the `jhalak-debug-apk` artifact. The local workspace used to prepare this update has no Android SDK and cannot download the Gradle wrapper distribution, so it could build the web assets but not compile an APK here.
+Deleting an account also deletes that user's stories.
+
+## Owner console
+**Stories** in the left menu lists reported stories, child safety first, with the reasons and an excerpt. Use **Keep**, **Remove** or **Remove and ban**. **Show all recent stories** lets you review anything. The overview shows stories live and posted today, and story reports count towards "reports need you".
+
+## Builds
+Every push to `main` runs **Actions → Test builds**, which publishes `Jhalak-debug.apk` and an unsigned `Jhalak-unsigned.ipa` to the `test-build` release. See `docs/BUILD_APPS.md` for signed store builds.
+
+## Not yet included
+Likes on stories (the count is display-only), comments, images inside stories, and editing a published story.

@@ -13,6 +13,8 @@ const H = 3600e3, D = 24 * H;
 // IT Rules 2021 (as amended): acknowledge in 24 h, resolve in 15 days; removal requests under
 // rule 3(1)(b) in 72 h; intimate imagery / impersonation in 24 h. Confirm current rules with counsel.
 export const GRIEVANCE_SLA = { ack: 24 * H, default: 15 * D, removal: 72 * H, intimate: 24 * H };
+export const STORY_TOPICS = ['Travel', 'Food', 'Culture', 'Farming', 'Technology', 'Personal', 'How-to'];
+export const STORY_THEMES = ['sunrise', 'lagoon', 'paper', 'orchid', 'night'];
 export const REPORT_REASONS = ['nudity_or_sexual', 'impersonation_or_morphed', 'child_safety', 'hate_or_violence', 'misinformation', 'harassment', 'copyright', 'spam', 'self_harm', 'other'];
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -111,6 +113,7 @@ export function createApp(db) {
   app.delete('/me', requireUser, (req, res) => {
     const id = req.userId;
     db.prepare("UPDATE reels SET status = 'deleted' WHERE user_id = ?").run(id);
+    db.prepare("UPDATE stories SET status = 'deleted' WHERE user_id = ?").run(id);
     db.prepare("UPDATE users SET status = 'deleted', phone = ?, handle = NULL, name = NULL, city = NULL WHERE id = ?").run('deleted:' + id, id);
     audit('user:' + id, 'account_deleted', id);
     res.json({ deleted: true });
@@ -171,6 +174,58 @@ export function createApp(db) {
     res.json({ liked: false });
   });
   // Blocking (required by app store policy for user-generated content).
+  /* ---------- creator stories (long-form) ---------- */
+  const storyOut = (r, uid) => ({
+    id: r.id, title: r.title, topic: r.topic, theme: r.theme, body: r.body, likes: r.likes, created_at: r.created_at,
+    read: Math.max(1, Math.ceil(r.body.trim().split(/\s+/).length / 190)), author: r.handle, author_id: r.user_id, city: r.city || '', verified: !!r.verified,
+    saved: uid ? !!db.prepare('SELECT 1 FROM story_saves WHERE user_id = ? AND story_id = ?').get(uid, r.id) : false,
+    following: uid ? !!db.prepare('SELECT 1 FROM follows WHERE user_id = ? AND writer_id = ?').get(uid, r.user_id) : false,
+  });
+  app.get('/stories', optionalUser, (req, res) => {
+    const limit = Math.min(30, +req.query.limit || 20), offset = Math.max(0, +req.query.offset || 0), uid = req.userId || 0;
+    const where = ["s.status = 'live'", "u.status = 'active'", 's.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)'], args = [uid];
+    if (req.query.author) { where.push('u.handle = ?'); args.push(String(req.query.author)); }
+    if (req.query.following === '1' && uid) { where.push('s.user_id IN (SELECT writer_id FROM follows WHERE user_id = ?)'); args.push(uid); }
+    if (req.query.saved === '1' && uid) { where.push('s.id IN (SELECT story_id FROM story_saves WHERE user_id = ?)'); args.push(uid); }
+    const rows = db.prepare(`SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE ${where.join(' AND ')}
+      ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+    res.json({ items: rows.map((r) => storyOut(r, uid)), next_offset: offset + rows.length });
+  });
+  app.post('/stories', requireUser, (req, res) => {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
+    if (!u.handle) throw bad('Pick a handle before publishing');
+    const title = String(req.body.title || '').trim(), body = String(req.body.body || '').trim();
+    if (title.length < 4 || title.length > 90) throw bad('Title: 4–90 characters');
+    if (body.length < 40 || body.length > 12000) throw bad('Story: 40–12,000 characters');
+    if (!STORY_TOPICS.includes(req.body.topic)) throw bad('Pick a topic');
+    if (!STORY_THEMES.includes(req.body.theme)) throw bad('Pick a cover');
+    const id = db.prepare('INSERT INTO stories (user_id, title, topic, theme, body, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(req.userId, title, req.body.topic, req.body.theme, body, now()).lastInsertRowid;
+    res.status(201).json(storyOut(db.prepare('SELECT s.*, u.handle, u.city, u.verified FROM stories s JOIN users u ON u.id = s.user_id WHERE s.id = ?').get(id), req.userId));
+  });
+  app.delete('/stories/:id', requireUser, (req, res) => {
+    const r = db.prepare("UPDATE stories SET status = 'deleted' WHERE id = ? AND user_id = ?").run(+req.params.id, req.userId);
+    if (!r.changes) throw bad('Not your story', 404);
+    res.json({ deleted: true });
+  });
+  app.post('/stories/:id/save', requireUser, (req, res) => { db.prepare('INSERT OR IGNORE INTO story_saves (user_id, story_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now()); res.json({ saved: true }); });
+  app.delete('/stories/:id/save', requireUser, (req, res) => { db.prepare('DELETE FROM story_saves WHERE user_id = ? AND story_id = ?').run(req.userId, +req.params.id); res.json({ saved: false }); });
+  app.post('/users/:id/follow', requireUser, (req, res) => {
+    if (+req.params.id === req.userId) throw bad('You cannot follow yourself');
+    if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(+req.params.id)) throw bad('Writer not found', 404);
+    db.prepare('INSERT OR IGNORE INTO follows (user_id, writer_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now());
+    res.json({ following: true });
+  });
+  app.delete('/users/:id/follow', requireUser, (req, res) => { db.prepare('DELETE FROM follows WHERE user_id = ? AND writer_id = ?').run(req.userId, +req.params.id); res.json({ following: false }); });
+  app.post('/stories/:id/report', optionalUser, (req, res) => {
+    const reason = String(req.body.reason || '');
+    if (!REPORT_REASONS.includes(reason)) throw bad('Pick a reason');
+    if (!db.prepare('SELECT 1 FROM stories WHERE id = ?').get(+req.params.id)) throw bad('Story not found', 404);
+    const id = db.prepare('INSERT INTO story_reports (story_id, reporter_id, reason, details, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(+req.params.id, req.userId || null, reason, String(req.body.details || '').slice(0, 1000), now()).lastInsertRowid;
+    if (reason === 'child_safety') db.prepare("UPDATE stories SET status = 'held' WHERE id = ?").run(+req.params.id);
+    res.status(201).json({ id });
+  });
+
   app.post('/users/:id/block', requireUser, (req, res) => {
     if (+req.params.id === req.userId) throw bad('You cannot block yourself');
     db.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(req.userId, +req.params.id, now());
@@ -257,6 +312,8 @@ export function createApp(db) {
       reels_live: c("SELECT COUNT(*) n FROM reels WHERE status = 'live'"), reels_24h: c('SELECT COUNT(*) n FROM reels WHERE created_at > ?', day),
       pro_active: c('SELECT COUNT(*) n FROM users WHERE pro_until > ?', t),
       open_reports: c("SELECT COUNT(*) n FROM reports WHERE status = 'open'"),
+      stories_live: c("SELECT COUNT(*) n FROM stories WHERE status = 'live'"), stories_24h: c('SELECT COUNT(*) n FROM stories WHERE created_at > ?', day),
+      open_story_reports: c("SELECT COUNT(DISTINCT story_id) n FROM story_reports WHERE status = 'open'"),
       open_grievances: c("SELECT COUNT(*) n FROM grievances WHERE status NOT IN ('resolved','rejected')"),
       overdue_grievances: overdue().length,
       revenue_30d_inr: db.prepare("SELECT COALESCE(SUM(price_inr),0) n FROM subscriptions WHERE created_at > ? AND event IN ('INITIAL_PURCHASE','RENEWAL')").get(t - 30 * D).n,
@@ -271,6 +328,26 @@ export function createApp(db) {
   const slaDue = (g) => !g.acked_at ? g.created_at + GRIEVANCE_SLA.ack
     : g.created_at + (['intimate_imagery', 'impersonation'].includes(g.category) ? GRIEVANCE_SLA.intimate : g.category === 'content_removal' ? GRIEVANCE_SLA.removal : GRIEVANCE_SLA.default);
 
+  admin.get('/stories', (req, res) => {
+    const reported = req.query.filter !== 'all';
+    const rows = db.prepare(`SELECT s.id, s.title, s.topic, s.body, s.status, s.created_at, s.user_id, u.handle, u.status user_status,
+      (SELECT COUNT(*) FROM story_reports r WHERE r.story_id = s.id AND r.status = 'open') open_reports,
+      (SELECT GROUP_CONCAT(DISTINCT r.reason) FROM story_reports r WHERE r.story_id = s.id AND r.status = 'open') reasons
+      FROM stories s JOIN users u ON u.id = s.user_id WHERE s.status != 'deleted' ${reported ? "AND s.id IN (SELECT story_id FROM story_reports WHERE status = 'open')" : ''}
+      ORDER BY ${reported ? "CASE WHEN reasons LIKE '%child_safety%' THEN 0 ELSE 1 END, open_reports DESC," : ''} s.created_at DESC LIMIT 200`).all();
+    res.json(rows.map((r) => ({ ...r, excerpt: r.body.slice(0, 280), body: undefined })));
+  });
+  admin.post('/stories/:id', (req, res) => {
+    const action = req.body.action;
+    if (!['keep', 'remove', 'remove_and_ban'].includes(action)) throw bad('action: keep | remove | remove_and_ban');
+    const st = db.prepare('SELECT * FROM stories WHERE id = ?').get(+req.params.id);
+    if (!st) throw bad('Not found', 404);
+    db.prepare("UPDATE story_reports SET status = 'closed', action = ?, handled_at = ? WHERE story_id = ? AND status = 'open'").run(action, now(), st.id);
+    db.prepare('UPDATE stories SET status = ? WHERE id = ?').run(action === 'keep' ? 'live' : 'removed', st.id);
+    if (action === 'remove_and_ban') db.prepare("UPDATE users SET status = 'banned' WHERE id = ?").run(st.user_id);
+    audit(req.admin, 'story_' + action, st.id);
+    res.json({ ok: true });
+  });
   admin.get('/reports', (req, res) => {
     const status = req.query.status || 'open';
     res.json(db.prepare(`SELECT p.*, r.lang, r.description, r.scene, r.status reel_status, u.handle FROM reports p

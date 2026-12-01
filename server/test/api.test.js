@@ -87,6 +87,25 @@ test('full creator flow: login, profile, captions, post, feed, report, admin', a
   assert.equal((await j('/me/blocks', { token })).body[0].handle, 'other.creator');
   const rr = await j(`/admin/reels/${p2.body.id}/renditions`, { method: 'PUT', token: 'test-admin', body: { 240: 'r/a-240.mp4', 1080: 'r/a-1080.mp4' } });
   assert.equal(rr.status, 200);
+  // creator stories: publish, feed, save, follow, report, moderate
+  assert.equal((await j('/stories', { method: 'POST', token, body: { title: 'Hi', topic: 'Travel', theme: 'sunrise', body: 'x'.repeat(50) } })).status, 400);
+  const st = await j('/stories', { method: 'POST', token: t2, body: { title: 'A monsoon kitchen', topic: 'Food', theme: 'lagoon', body: 'The rain arrived before lunch and the whole house gathered around the kitchen.' } });
+  assert.equal(st.status, 201); assert.equal(st.body.author, 'other.creator');
+  await j(`/users/${otherId}/block`, { method: 'DELETE', token });
+  assert.equal((await j('/stories', { token })).body.items[0].title, 'A monsoon kitchen');
+  await j(`/stories/${st.body.id}/save`, { method: 'POST', token });
+  await j(`/users/${st.body.author_id}/follow`, { method: 'POST', token });
+  const mine = (await j('/stories?following=1', { token })).body.items[0];
+  assert.equal(mine.saved, true); assert.equal(mine.following, true);
+  assert.equal((await j('/stories?saved=1', { token })).body.items.length, 1);
+  assert.equal((await j(`/stories/${st.body.id}/report`, { method: 'POST', body: { reason: 'spam' } })).status, 201);
+  const sstats = await j('/admin/stats', { token: 'test-admin' });
+  assert.equal(sstats.body.stories_live, 1); assert.equal(sstats.body.open_story_reports, 1);
+  const queue = await j('/admin/stories', { token: 'test-admin' });
+  assert.equal(queue.body[0].reasons, 'spam');
+  await j(`/admin/stories/${st.body.id}`, { method: 'POST', token: 'test-admin', body: { action: 'remove' } });
+  assert.equal((await j('/stories')).body.items.length, 0);
+  assert.equal((await j('/admin/stories', { token: 'test-admin' })).body.length, 0);
   const del = await j('/me', { method: 'DELETE', token });
   assert.equal(del.body.deleted, true);
 });

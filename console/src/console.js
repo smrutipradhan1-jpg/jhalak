@@ -37,6 +37,11 @@ function sampleStore() {
       ['privacy_data', 'Please delete all my data', 70, 60], ['other', 'Wrong age shown on profile', 400, 390],
     ].map(([category, subject, hAgo, ackAgo], i) => ({ id: i + 1, ticket: `JH-SAMPLE-00${i + 1}`, email: `user${i + 1}@example.com`, category, subject, body: '', status: ackAgo ? 'acknowledged' : 'received', created_at: t - hAgo * H, acked_at: ackAgo ? t - ackAgo * H : null })),
     creators,
+    stories: [
+      ['The quiet road to the first light', 'Travel', 'meera.draws', 0, ''], ['A monsoon kitchen, three generations', 'Food', 'baarish.wali.chai', 0, ''],
+      ['Why this one stock will triple by Diwali', 'Technology', 'quick.money.tips', 3, 'misinformation,spam'], ['Painting the jhoti before dawn', 'Culture', 'puri.patta', 0, ''],
+      ['Photos from my classmate’s party', 'Personal', 'anon.user77', 1, 'harassment'],
+    ].map(([title, topic, handle, n, reasons], i) => ({ id: 200 + i, title, topic, handle, user_id: 50 + i, status: 'live', user_status: 'active', open_reports: n, reasons, created_at: t - (i + 1) * 5 * H, excerpt: 'Sample story excerpt shown to the moderator so they can judge the text without opening the app…' })),
     langs: LANGUAGES.map((l) => ({ code: l.code, name: l.name, native: l.native, script: l.script, rtl: !!l.rtl, sample_needs_review: !!l.review, enabled: true, provider: 'auto', reviewed: !l.review, reels: Math.round((weights[l.code] || 0.6) * 41) })),
     settings: { price_monthly_inr: 99, price_yearly_inr: 699, trial_days: 7, free_extra_caption_tracks: 2, max_reel_seconds: 90, data_saver_default: true, tips_enabled: true, creator_tip_share: 0.9, min_age: 13, feed_mix_local_pct: 60 },
     audit: [{ id: 1, actor: 'owner', action: 'settings_update', target: 'price_monthly_inr', at: t - 50 * H }],
@@ -47,11 +52,14 @@ function sampleStore() {
   return {
     async stats() {
       return { users: 18420, new_users_24h: 612, reels_live: daily.reduce((a, x) => a + x.n, 0) + 6100, reels_24h: daily.at(-1).n, pro_active: 742,
-        open_reports: S.reports.filter((r) => r.status === 'open').length, open_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status)).length,
+        open_reports: S.reports.filter((r) => r.status === 'open').length,
+        stories_live: 1840 + S.stories.filter((x) => x.status === 'live').length, stories_24h: 64, open_story_reports: S.stories.filter((x) => x.open_reports).length, open_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status)).length,
         overdue_grievances: S.grievances.filter((g) => !['resolved', 'rejected'].includes(g.status) && due(g) < Date.now()).length,
         revenue_30d_inr: 742 * 0.62 * 99 + 742 * 0.38 * 699 / 12, tips_30d_inr: 48210,
         reels_by_lang: S.langs.filter((l) => l.reels).map((l) => ({ lang: l.code, n: l.reels })).sort((a, b) => b.n - a.n), reels_daily: daily };
     },
+    async stories(all) { return S.stories.filter((x) => x.status !== 'deleted' && (all || x.open_reports)).sort((a, b) => (b.reasons.includes('child_safety') - a.reasons.includes('child_safety')) || b.open_reports - a.open_reports); },
+    async storyAction(id, a) { const x = S.stories.find((y) => y.id === id); x.open_reports = 0; x.reasons = ''; x.status = a === 'keep' ? 'live' : 'removed'; if (a === 'remove_and_ban') x.user_status = 'banned'; log('story_' + a, id); },
     async reports() { return S.reports.filter((r) => r.status === 'open').sort((a, b) => (a.reason === 'child_safety' ? -1 : b.reason === 'child_safety' ? 1 : a.created_at - b.created_at)); },
     async reportAction(id, action) { const r = S.reports.find((x) => x.id === id); r.status = 'closed'; r.action = action; log('report_' + action, r.reel_id); },
     async grievances() { return S.grievances.map((g) => ({ ...g, due_at: due(g), overdue: !['resolved', 'rejected'].includes(g.status) && due(g) < Date.now() })); },
@@ -75,7 +83,7 @@ function liveStore(url, token) {
   };
   const post = (p, body, method = 'POST') => req(p, { method, body: JSON.stringify(body) });
   return {
-    stats: () => req('/stats'), reports: () => req('/reports'), reportAction: (id, action) => post(`/reports/${id}`, { action }),
+    stats: () => req('/stats'), reports: () => req('/reports'), stories: (all) => req('/stories' + (all ? '?filter=all' : '')), storyAction: (id, action) => post(`/stories/${id}`, { action }), reportAction: (id, action) => post(`/reports/${id}`, { action }),
     grievances: () => req('/grievances'), grievanceAction: (id, status, resolution) => post(`/grievances/${id}`, { status, resolution }),
     creators: (q) => req('/creators?q=' + encodeURIComponent(q || '')), creatorAction: (id, action) => post(`/creators/${id}`, { action }),
     languages: () => req('/languages'), setLanguage: (code, v) => post(`/languages/${code}`, v, 'PUT'),
@@ -111,7 +119,7 @@ async function show(p) {
   refreshCounts();
 }
 async function refreshCounts() {
-  try { const s = await store.stats(); $('cntRep').textContent = s.open_reports || ''; $('cntGrv').textContent = s.overdue_grievances ? s.overdue_grievances + ' late' : s.open_grievances || ''; } catch {}
+  try { const s = await store.stats(); $('cntRep').textContent = s.open_reports || ''; $('cntStory').textContent = s.open_story_reports || ''; $('cntGrv').textContent = s.overdue_grievances ? s.overdue_grievances + ' late' : s.open_grievances || ''; } catch {}
 }
 const ro = new ResizeObserver(() => drawDaily()); let dailyData = [];
 
@@ -135,13 +143,14 @@ const PAGES = {
   async overview() {
     const s = await store.stats(); dailyData = s.reels_daily || [];
     const max = Math.max(...s.reels_by_lang.map((x) => x.n), 1), langCount = s.reels_by_lang.length;
-    const need = s.open_reports + s.overdue_grievances;
+    const need = s.open_reports + (s.open_story_reports || 0) + s.overdue_grievances;
     $('main').innerHTML = `
-      <div><h1>${need ? `${s.open_reports} report${s.open_reports === 1 ? '' : 's'} and ${s.overdue_grievances} late grievance${s.overdue_grievances === 1 ? '' : 's'} need you` : 'Nothing waiting on you'}</h1>
+      <div><h1>${need ? `${s.open_reports + (s.open_story_reports || 0)} report${s.open_reports + (s.open_story_reports || 0) === 1 ? '' : 's'} and ${s.overdue_grievances} late grievance${s.overdue_grievances === 1 ? '' : 's'} need you` : 'Nothing waiting on you'}</h1>
       <p class="muted">${conn ? 'Live data.' : 'Sample data. Connect your server to see real numbers.'} Reels are being posted in ${langCount} languages.</p></div>
       <div class="kpis">
         <div class="kpi"><small>Users</small><strong>${s.users.toLocaleString('en-IN')}</strong><small>+${s.new_users_24h.toLocaleString('en-IN')} today</small></div>
         <div class="kpi"><small>Reels live</small><strong>${s.reels_live.toLocaleString('en-IN')}</strong><small>+${s.reels_24h} today</small></div>
+        <div class="kpi"><small>Stories live</small><strong>${(s.stories_live || 0).toLocaleString('en-IN')}</strong><small>+${s.stories_24h || 0} today</small></div>
         <div class="kpi"><small>Pro subscribers</small><strong>${s.pro_active.toLocaleString('en-IN')}</strong></div>
         <div class="kpi"><small>Subscription revenue, 30 days</small><strong>${inr(s.revenue_30d_inr)}</strong><small>before store fees</small></div>
         <div class="kpi"><small>Tips, 30 days</small><strong>${inr(s.tips_30d_inr)}</strong></div>
@@ -159,6 +168,17 @@ const PAGES = {
       ${list.length ? `<div class="items">${list.map((r) => `<div class="item"><div><span class="tag ${['child_safety', 'nudity_or_sexual', 'impersonation_or_morphed'].includes(r.reason) ? 'red' : ''}">${esc(REASON[r.reason] || r.reason)}</span> <b>Reel #${esc(r.reel_id)}</b> by @${esc(r.handle)} <span class="muted">· ${esc(byCode(r.lang)?.name || r.lang)} · ${ago(r.created_at)}</span><p>${esc(r.details || 'No details given')}</p></div>
         <div class="actions"><button class="btn ghost" data-a="keep" data-id="${r.id}">Keep</button><button class="btn" data-a="remove" data-id="${r.id}">Remove</button><button class="btn danger" data-a="remove_and_ban" data-id="${r.id}">Remove and ban</button></div></div>`).join('')}</div>` : '<div class="empty">No open reports.</div>'}`;
     $('main').onclick = async (e) => { const b = e.target.closest('[data-a]'); if (!b) return; await store.reportAction(+b.dataset.id, b.dataset.a); toast('Done: ' + b.dataset.a.replace(/_/g, ' ')); show('moderation'); };
+  },
+  async stories(all = false) {
+    const list = await store.stories(all);
+    $('main').innerHTML = `<div><h1>${all ? 'All recent stories' : list.length ? `${list.length} reported stor${list.length === 1 ? 'y' : 'ies'} to review` : 'No reported stories'}</h1>
+      <p class="muted">Long-form Creator Stories. Same rules as reels: child safety first, and removal requests within the IT Rules deadlines. Removed stories are kept for 180 days for records.</p></div>
+      <div class="toolbar"><button class="btn ghost" id="stToggle">${all ? 'Show reported only' : 'Show all recent stories'}</button></div>
+      ${list.length ? `<div class="items">${list.map((x) => `<div class="item"><div>${x.open_reports ? `<span class="tag ${/child_safety|nudity|impersonation/.test(x.reasons) ? 'red' : ''}">${esc(String(x.reasons).split(',').map((r) => REASON[r] || r).join(', '))} · ${x.open_reports} report${x.open_reports === 1 ? '' : 's'}</span> ` : ''}${x.status !== 'live' ? `<span class="tag red">${esc(x.status)}</span> ` : ''}<b>${esc(x.title)}</b>
+        <p class="muted">@${esc(x.handle)}${x.user_status === 'banned' ? ' (banned)' : ''} · ${esc(x.topic)} · ${ago(x.created_at)}</p><p>${esc(x.excerpt)}</p></div>
+        <div class="actions">${x.status === 'live' && !x.open_reports ? `<button class="btn" data-sa="remove" data-id="${x.id}">Remove</button>` : `<button class="btn ghost" data-sa="keep" data-id="${x.id}">${x.status === 'live' ? 'Keep' : 'Restore'}</button><button class="btn" data-sa="remove" data-id="${x.id}">Remove</button><button class="btn danger" data-sa="remove_and_ban" data-id="${x.id}">Remove and ban</button>`}</div></div>`).join('')}</div>` : '<div class="empty">Nothing waiting. Reported stories appear here.</div>'}`;
+    $('stToggle').onclick = () => PAGES.stories(!all);
+    $('main').onclick = async (e) => { const b = e.target.closest('[data-sa]'); if (!b) return; try { await store.storyAction(+b.dataset.id, b.dataset.sa); toast('Done: ' + b.dataset.sa.replace(/_/g, ' ')); PAGES.stories(all); refreshCounts(); } catch (err) { toast(err.message); } };
   },
   async grievances() {
     const list = await store.grievances(), open = list.filter((g) => !['resolved', 'rejected'].includes(g.status));

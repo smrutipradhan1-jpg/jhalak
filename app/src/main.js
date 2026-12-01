@@ -56,7 +56,34 @@ let userStories = [];
 let savedStories = new Set();
 try { userStories = JSON.parse(localStorage.getItem('jhalak-stories') || '[]'); } catch {}
 try { savedStories = new Set(JSON.parse(localStorage.getItem('jhalak-saved-stories') || '[]')); } catch {}
-const stories = () => [...userStories, ...SEED_STORIES];
+let serverStories = [];
+let followedWriters = new Set();
+try { followedWriters = new Set(JSON.parse(localStorage.getItem('jhalak-follows') || '[]')); } catch {}
+const persistStoryState = () => { try { localStorage.setItem('jhalak-saved-stories', JSON.stringify([...savedStories])); localStorage.setItem('jhalak-follows', JSON.stringify([...followedWriters])); } catch {} };
+const stories = () => (demo ? [...userStories, ...SEED_STORIES] : serverStories).filter((s) => !blocked.has(s.author));
+async function loadStories() {
+  if (demo) return;
+  try {
+    serverStories = (await api.stories({ limit: 30 })).items;
+    for (const s of serverStories) { if (s.saved) savedStories.add(s.id); if (s.following) followedWriters.add(s.author); }
+  } catch (e) { toast('Could not load stories: ' + e.message); }
+}
+const isMine = (s) => String(s.id).startsWith('local-') || (!!S.user?.handle && s.author === S.user.handle);
+function toggleSave(s) {
+  const on = !savedStories.has(s.id);
+  on ? savedStories.add(s.id) : savedStories.delete(s.id); persistStoryState();
+  if (!demo) { if (!api.signedIn()) { open('loginSheet'); return on; } api.saveStory(s.id, on).catch((e) => toast(e.message)); }
+  return on;
+}
+function toggleFollow(handle) {
+  const on = !followedWriters.has(handle);
+  if (!demo && !api.signedIn()) { open('loginSheet'); return !on; }
+  on ? followedWriters.add(handle) : followedWriters.delete(handle); persistStoryState();
+  const s = stories().find((x) => x.author === handle);
+  if (!demo && s?.author_id) api.follow(s.author_id, on).catch((e) => toast(e.message));
+  toast(`${on ? 'Following' : 'Unfollowed'} @${handle}`);
+  return on;
+}
 const storyMins = (text) => Math.max(1, Math.ceil(String(text || '').trim().split(/\s+/).filter(Boolean).length / 190));
 const storyText = (text) => esc(text).replace(/\n/g, '<br>');
 const storyGradients = { sunrise: 'theme-sunrise', lagoon: 'theme-lagoon', paper: 'theme-paper', orchid: 'theme-orchid', night: 'theme-night' };
@@ -96,7 +123,7 @@ $('netTest').onclick = async () => { $('netTest').disabled = true; $('netTest').
 onNetworkChange(() => { const before = $('saverBtn').textContent; paintSaver(); if ($('saverBtn').textContent !== before) loadAhead(); });
 
 async function loadFeed() {
-  if (S.tab === 'blogs') { cards = []; renderBlogs(); return; }
+  if (S.tab === 'blogs') { cards = []; await loadStories(); renderBlogs(); return; }
   const langs = S.filter === 'mine' ? mine() : S.filter === 'all' ? [] : [S.filter];
   if (demo) {
     const speaks = (r) => (!langs.length || langs.includes(r.lang) ? 1 : 0.3);
@@ -153,7 +180,7 @@ function renderBlogs() {
     <div class="story-section-head"><span>Today’s reads</span><small>${list.length} stories · made for slow scrolling</small></div>
     <div class="story-grid">${list.map((s) => `<article class="story-card" data-story="${esc(s.id)}">
       <button class="story-cover ${storyGradients[s.theme] || storyGradients.sunrise}" data-open-story="${esc(s.id)}"><span class="cover-kicker">${esc(s.topic).toUpperCase()} · ${s.read || storyMins(s.body)} MIN READ</span><strong>${esc(s.title)}</strong><i>JHALAK JOURNAL</i></button>
-      <div class="story-card-copy"><div class="story-byline"><span class="story-avatar">${esc((s.author || 'J')[0].toUpperCase())}</span><span><b>@${esc(s.author || 'creator')}</b><small>${esc(s.city || 'India')}</small></span><button class="follow-pill" data-follow="${esc(s.author || '')}">Follow</button></div>
+      <div class="story-card-copy"><div class="story-byline"><span class="story-avatar">${esc((s.author || 'J')[0].toUpperCase())}</span><span><b>@${esc(s.author || 'creator')}</b><small>${esc(s.city || 'India')}</small></span>${isMine(s) ? '<span class="follow-pill following">You</span>' : `<button class="follow-pill${followedWriters.has(s.author) ? ' following' : ''}" data-follow="${esc(s.author || '')}">${followedWriters.has(s.author) ? 'Following' : 'Follow'}</button>`}</div>
         <p>${esc(s.body.slice(0, 128))}${s.body.length > 128 ? '…' : ''}</p><div class="story-card-actions"><span>♡ ${fmt(s.likes || 0)}</span><button data-save-story="${esc(s.id)}">${savedStories.has(s.id) ? '★ Saved' : '☆ Save'}</button><button data-open-story="${esc(s.id)}">Read story <b>↗</b></button></div></div>
     </article>`).join('')}</div>
     <div class="journal-footer"><span>Made for all the things a 30-second reel can’t hold.</span><span>✦</span></div>
@@ -211,11 +238,11 @@ let current = null;
 $('feed').addEventListener('click', (e) => {
   if (e.target.closest('#feedWriteStory')) { openBlogEditor(); return; }
   const openStoryBtn = e.target.closest('[data-open-story]');
-  if (openStoryBtn) { const s = stories().find((x) => x.id === openStoryBtn.dataset.openStory); if (s) showStory(s); return; }
+  if (openStoryBtn) { const s = stories().find((x) => String(x.id) === openStoryBtn.dataset.openStory); if (s) showStory(s); return; }
   const saveStoryBtn = e.target.closest('[data-save-story]');
-  if (saveStoryBtn) { const id = saveStoryBtn.dataset.saveStory; savedStories.has(id) ? savedStories.delete(id) : savedStories.add(id); try { localStorage.setItem('jhalak-saved-stories', JSON.stringify([...savedStories])); } catch {} renderBlogs(); return; }
+  if (saveStoryBtn) { const s = stories().find((x) => String(x.id) === saveStoryBtn.dataset.saveStory); if (s) { toggleSave(s); renderBlogs(); } return; }
   const followBtn = e.target.closest('[data-follow]');
-  if (followBtn) { const name = followBtn.dataset.follow; followBtn.classList.toggle('following'); followBtn.textContent = followBtn.classList.contains('following') ? 'Following' : 'Follow'; toast(`${followBtn.classList.contains('following') ? 'Following' : 'Unfollowed'} @${name}`); return; }
+  if (followBtn) { toggleFollow(followBtn.dataset.follow); renderBlogs(); return; }
   const sec = e.target.closest('.reel'); if (!sec) return; const o = cards.find((x) => x.el === sec); if (!o) return;
   if (e.target.closest('.lk')) return like(o, false);
   if (e.target.closest('.tr')) { o.r.showOrig = !o.r.showOrig; paintTr(o); return; }
@@ -226,14 +253,16 @@ $('feed').addEventListener('click', (e) => {
 });
 $('blogReadSave').onclick = () => {
   if (!readingStory) return;
-  const id = readingStory.id;
-  savedStories.has(id) ? savedStories.delete(id) : savedStories.add(id);
-  try { localStorage.setItem('jhalak-saved-stories', JSON.stringify([...savedStories])); } catch {}
-  $('blogReadSave').textContent = savedStories.has(id) ? '★ Saved story' : '☆ Save story';
+  const on = toggleSave(readingStory);
+  $('blogReadSave').textContent = on ? '★ Saved story' : '☆ Save story';
   if (S.tab === 'blogs') renderBlogs();
 };
+$('blogReadReport').onclick = () => {
+  if (!readingStory) return;
+  current = { id: readingStory.id, user_id: readingStory.author_id, handle: readingStory.author, kind: 'story' };
+  close('blogReadSheet'); openReport();
+};
 let readingStory = null;
-let followedWriters = new Set();
 function showStory(s) {
   readingStory = s;
   const cover = $('blogReadCover');
@@ -243,6 +272,7 @@ function showStory(s) {
   $('blogReadTitle').textContent = s.title;
   $('blogReadBody').innerHTML = storyText(s.body);
   $('blogReadSave').textContent = savedStories.has(s.id) ? '★ Saved story' : '☆ Save story';
+  $('blogReadFollow').hidden = isMine(s); $('blogReadReport').hidden = isMine(s);
   const following = followedWriters.has(s.author);
   $('blogReadFollow').textContent = following ? 'Following' : 'Follow writer';
   $('blogReadFollow').classList.toggle('following', following);
@@ -250,12 +280,10 @@ function showStory(s) {
 }
 $('blogReadFollow').onclick = () => {
   if (!readingStory) return;
-  const handle = readingStory.author;
-  followedWriters.has(handle) ? followedWriters.delete(handle) : followedWriters.add(handle);
-  const on = followedWriters.has(handle);
+  const on = toggleFollow(readingStory.author);
   $('blogReadFollow').textContent = on ? 'Following' : 'Follow writer';
   $('blogReadFollow').classList.toggle('following', on);
-  toast(`${on ? 'Following' : 'Unfollowed'} @${handle}`);
+  if (S.tab === 'blogs') renderBlogs();
 };
 $('feed').addEventListener('dblclick', (e) => { const sec = e.target.closest('.reel'); if (!sec || e.target.closest('.side')) return; const r = sec.getBoundingClientRect(); like(cards.find((x) => x.el === sec), true, e.clientX - r.left, e.clientY - r.top); });
 async function share(r) {
@@ -273,14 +301,14 @@ function openReport() {
   open('repSheet');
 }
 $('reasons').onclick = (e) => { const b = e.target.closest('[data-r]'); if (!b) return; reason = b.dataset.r; $('reasons').querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b)); $('repSend').disabled = false; };
-$('repSend').onclick = async () => { try { await api.report(current.id, reason, $('repDetails').value); close('repSheet'); toast('Report sent. Thank you.'); } catch (e) { toast(e.message); } };
+$('repSend').onclick = async () => { try { await (current.kind === 'story' ? api.reportStory : api.report)(current.id, reason, $('repDetails').value); close('repSheet'); toast('Report sent. Thank you.'); } catch (e) { toast(e.message); } };
 const blocked = new Set((() => { try { return JSON.parse(localStorage.getItem('jhalak-blocked')) || []; } catch { return []; } })());
 $('blockBtn').onclick = async () => {
   if (!demo && !api.signedIn()) { close('repSheet'); open('loginSheet'); return; }
   try {
     await api.block(current.user_id); blocked.add(current.handle);
     try { localStorage.setItem('jhalak-blocked', JSON.stringify([...blocked])); } catch {}
-    close('repSheet'); toast(`Blocked @${current.handle}. You won't see their reels.`); reels = reels.filter((r) => !blocked.has(r.handle)); renderFeed();
+    close('repSheet'); toast(`Blocked @${current.handle}. You won't see their reels or stories.`); reels = reels.filter((r) => !blocked.has(r.handle)); renderFeed();
   } catch (e) { toast(e.message); }
 };
 $('toGrievance').onclick = () => { close('repSheet'); open('grvSheet'); };
@@ -302,10 +330,13 @@ S.composer = 'reel';
 let blogTheme = 'sunrise';
 function openBlogEditor() {
   S.composer = 'blog';
-  $('blogTitle').value = '';
-  $('blogTopic').value = 'Travel';
-  $('blogBody').value = '';
-  blogTheme = 'sunrise';
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem('jhalak-blog-draft') || '{}'); } catch {}
+  $('blogTitle').value = d.title || '';
+  $('blogTopic').value = d.topic || 'Travel';
+  $('blogBody').value = d.body || '';
+  blogTheme = d.theme || 'sunrise';
+  if (d.title || d.body) toast('Draft restored');
   document.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b.dataset.theme === blogTheme));
   updateBlogPreview();
   close('createSheet');
@@ -333,10 +364,18 @@ $('blogPublish').onclick = () => {
   const title = $('blogTitle').value.trim(), body = $('blogBody').value.trim();
   if (title.length < 4) { toast('Add a story title first'); $('blogTitle').focus(); return; }
   if (body.length < 40) { toast('Add a little more to your story'); $('blogBody').focus(); return; }
+  if (!demo) {
+    if (!api.signedIn()) { open('loginSheet'); return; }
+    $('blogPublish').disabled = true;
+    api.publishStory({ title, topic: $('blogTopic').value, theme: blogTheme, body })
+      .then((s) => { serverStories.unshift(s); try { localStorage.removeItem('jhalak-blog-draft'); } catch {} S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live'); })
+      .catch((e) => toast(e.message)).finally(() => ($('blogPublish').disabled = false));
+    return;
+  }
   const s = { id: `local-${Date.now()}`, title, topic: $('blogTopic').value, author: S.user?.handle || 'you', city: S.city || 'India', theme: blogTheme, read: storyMins(body), likes: 0, body, createdAt: new Date().toISOString() };
   userStories.unshift(s);
   try { localStorage.setItem('jhalak-stories', JSON.stringify(userStories)); localStorage.removeItem('jhalak-blog-draft'); } catch {}
-  S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live on this device');
+  S.composer = 'reel'; S.tab = 'blogs'; paintFeedTabs(); go('feed'); renderBlogs(); toast('Your story is live on this device (demo)');
 };
 $('chooseReel').onclick = () => { close('createSheet'); S.composer = 'reel'; go('edit'); };
 $('chooseBlog').onclick = openBlogEditor;

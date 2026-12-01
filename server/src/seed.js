@@ -30,4 +30,11 @@ g.run('JH-SAMPLE-003', 'user3@example.com', 'impersonation', 'Fake account using
 const sub = db.prepare('INSERT INTO subscriptions (user_id, product, event, price_inr, store, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
 for (let i = 0; i < 40; i++) sub.run(null, i % 3 ? 'jhalak_pro_monthly' : 'jhalak_pro_yearly', 'INITIAL_PURCHASE', i % 3 ? 99 : 699, i % 4 ? 'PLAY_STORE' : 'APP_STORE', t + 30 * 24 * H, t - i * 15 * H);
 db.prepare('UPDATE users SET pro_until = ? WHERE id IN (SELECT id FROM users LIMIT 3)').run(t + 20 * 24 * H);
+const story = db.prepare('INSERT INTO stories (user_id, title, topic, theme, body, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+[['meera.draws', 'The quiet road to the first light', 'Travel', 'sunrise'], ['baarish.wali.chai', 'A monsoon kitchen, three generations', 'Food', 'lagoon'],
+ ['kochi.kitchen', 'Sulaimani and the art of waiting', 'Food', 'orchid'], ['bhubaneswar.art', 'Painting the jhoti before dawn', 'Culture', 'paper'],
+ ['bengaluru.beats', 'Why I left my desk job for music', 'Personal', 'night']].forEach(([h, title, topic, theme], i) =>
+  story.run(uid(h), title, topic, theme, 'Sample story text for the owner console. '.repeat(12), 200 + i * 150, t - i * 9 * H));
+const sid = db.prepare('SELECT id FROM stories ORDER BY id LIMIT 1 OFFSET 4').get().id;
+db.prepare('INSERT INTO story_reports (story_id, reason, details, created_at) VALUES (?, ?, ?, ?)').run(sid, 'misinformation', 'Claims about a company that are not true', t - 3 * H);
 console.log('Seeded sample data:', db.prepare('SELECT COUNT(*) n FROM reels').get().n, 'reels');

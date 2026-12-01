@@ -241,3 +241,6 @@ body{background:radial-gradient(ellipse at 5% 8%,rgba(252,143,84,.18),transparen
 .reasons{display:grid;gap:6px;margin-bottom:10px}
 .reasons button{text-align:left}
 [dir=rtl]{unicode-bidi:plaintext}
+/* 1.1 header fit on narrow phones */
+.tabs>*{white-space:nowrap;cursor:pointer}
+@media(max-width:440px){.logo small{display:none}.tabs{gap:10px;font-size:14px}}
